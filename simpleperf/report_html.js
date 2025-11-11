@@ -1030,9 +1030,6 @@ class SampleWeightSelectorView {
         if (isClockEvent(eventInfo)) {
             options.set('event_count_in_ms', 'Show event count in milliseconds');
         }
-        if (gNormalizationEnabled) {
-            options.set('normalized_count', 'Show kilo events/s');
-        }
         let buttons = [];
         options.forEach((value, key) => {
             buttons.push(`<button type="button" class="dropdown-item" key="${key}">${value}
@@ -1271,8 +1268,9 @@ class FlameGraphView {
         let funcName = getFuncName(funcId);
         let libName = getLibNameOfFunction(funcId);
         let sampleWeight = this.sampleWeightFunction(sumCount, this.totalCount);
+        let sumCountText = gNormalizationEnabled ? getNormalizedEventCount(sumCount) : sumCount;
         let unitText = gNormalizationEnabled ? 'kilo events/s: ' : 'events: ';
-        let title = funcName + ' | ' + libName + ' (' + sumCount + ' ' + unitText +
+        let title = funcName + ' | ' + libName + ' (' + sumCountText + ' ' + unitText +
                     sampleWeight + ')';
         this.svgStr.push(`<g><title>${title}</title> <rect x="${x}%" y="${y}" ox="${x}"
                         depth="${depth}" width="${width}%" owidth="${width}" height="15.0"
@@ -1922,7 +1920,7 @@ function getNormalizedEventCount(eventCount) {
         return eventCount.toLocaleString();
     }
     const kiloEventsPerSecond = (eventCount / 1000.0) / gNormalizationDuration;
-    return kiloEventsPerSecond.toFixed(1) + ' kilo events/s';
+    return Math.round(kiloEventsPerSecond).toLocaleString();
 }
 
 // Get normalized event type name
