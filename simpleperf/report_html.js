@@ -1749,8 +1749,8 @@ function findHotFunctionInThread(threadInfo) {
 
     for (let lib of threadInfo.libs) {
         for (let func of lib.functions) {
-            if (func.c[1] > maxEventCount) { // Use self event count (func.c[1])
-                maxEventCount = func.c[1];
+            if (func.c[2] > maxEventCount) { // Use subtree event count (func.c[2])
+                maxEventCount = func.c[2];
                 hotFunc = {
                     lib: lib,
                     func: func
