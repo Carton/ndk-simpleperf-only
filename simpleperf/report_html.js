@@ -1786,19 +1786,21 @@ function createTabs() {
 }
 
 // Handle URL parameter navigation to specific function
-function handleUrlParameterNavigation() {
+async function handleUrlParameterNavigation() {
     const params = parseUrlParameters();
 
     if (!params.pid && !params.tid) {
         // No URL parameters, use default behavior
-        return createPromise().then(() => gTabs.setActiveAsync('Chart Statistics'));
+        await gTabs.setActiveAsync('Chart Statistics');
+        return;
     }
 
     // Find the thread based on pid/tid
     const threadData = findThreadByPidTid(params.pid, params.tid);
     if (!threadData) {
         console.warn(`Thread not found for pid=${params.pid}, tid=${params.tid}`);
-        return createPromise().then(() => gTabs.setActiveAsync('Chart Statistics'));
+        await gTabs.setActiveAsync('Chart Statistics');
+        return;
     }
 
     // Find function to display
@@ -1815,7 +1817,8 @@ function handleUrlParameterNavigation() {
 
     if (!functionData) {
         console.warn(`No function found for thread ${params.tid}`);
-        return createPromise().then(() => gTabs.setActiveAsync('Chart Statistics'));
+        await gTabs.setActiveAsync('Chart Statistics');
+        return;
     }
 
     // Create and show Function tab using the existing static method
@@ -1826,7 +1829,6 @@ function handleUrlParameterNavigation() {
         functionData.lib,
         functionData.func
     );
-    return createPromise();
 }
 
 // Global draw objects
