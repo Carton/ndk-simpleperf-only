@@ -256,7 +256,7 @@ function createEventTabs(id) {
     let content = `<div class="tab-content" id="${id}Content">`;
     for (let i = 0; i < gSampleInfo.length; ++i) {
         let subId = id + '_' + i;
-        let title = gSampleInfo[i].eventName;
+        let title = getNormalizedEventTypeName(gSampleInfo[i].eventName);
         ul += `
             <li class="nav-item">
                 <a class="nav-link" id="${subId}-tab" data-toggle="pill" href="#${subId}" role="tab"
@@ -377,13 +377,7 @@ class ChartView {
             SHOW_THREAD_INFO: 3,
             SHOW_LIB_INFO: 4,
         };
-        if (isClockEvent(this.eventInfo)) {
-            this.getSampleWeight = function (eventCount) {
-                return (eventCount / 1000000.0).toFixed(3).toLocaleString() + ' ms';
-            };
-        } else {
-            this.getSampleWeight = (eventCount) => eventCount.toLocaleString();
-        }
+        this.getSampleWeight = createSampleWeightFunction(this.eventInfo);
     }
 
     _getState() {
@@ -439,7 +433,7 @@ class ChartView {
     _drawTitle() {
         // Draw a table of 'Name', 'Event Count'.
         let rows = [];
-        rows.push(['Event Type: ' + this.eventInfo.eventName,
+        rows.push(['Event Type: ' + getNormalizedEventTypeName(this.eventInfo.eventName),
                    this.getSampleWeight(this.eventInfo.eventCount)]);
         if (this.processInfo) {
             rows.push(['Process: ' + getProcessName(this.processInfo.pid),
@@ -587,6 +581,9 @@ class SampleTableWeightSelectorView {
         if (isClockEvent(eventInfo)) {
             options.set('event_count_in_ms', 'Show event count in milliseconds');
         }
+        if (gNormalizationEnabled) {
+            options.set('normalized_count', 'Show kilo events/s');
+        }
         let buttons = [];
         options.forEach((value, key) => {
             buttons.push(`<button type="button" class="dropdown-item" key="${key}">${value}
@@ -626,6 +623,9 @@ class SampleTableWeightSelectorView {
         }
         if (this.curOption == 'event_count_in_ms') {
             return (eventCount) => (eventCount / 1000000.0).toFixed(3).toLocaleString();
+        }
+        if (this.curOption == 'normalized_count') {
+            return (eventCount) => getNormalizedEventCount(eventCount);
         }
     }
 
@@ -1030,6 +1030,9 @@ class SampleWeightSelectorView {
         if (isClockEvent(eventInfo)) {
             options.set('event_count_in_ms', 'Show event count in milliseconds');
         }
+        if (gNormalizationEnabled) {
+            options.set('normalized_count', 'Show kilo events/s');
+        }
         let buttons = [];
         options.forEach((value, key) => {
             buttons.push(`<button type="button" class="dropdown-item" key="${key}">${value}
@@ -1089,6 +1092,11 @@ class SampleWeightSelectorView {
             return function(eventCount, _) {
                 let timeInMs = eventCount / 1000000.0;
                 return timeInMs.toFixed(3).toLocaleString() + ' ms';
+            };
+        }
+        if (this.curOption == 'normalized_count') {
+            return function(eventCount, _) {
+                return getNormalizedEventCount(eventCount);
             };
         }
     }
@@ -1263,7 +1271,8 @@ class FlameGraphView {
         let funcName = getFuncName(funcId);
         let libName = getLibNameOfFunction(funcId);
         let sampleWeight = this.sampleWeightFunction(sumCount, this.totalCount);
-        let title = funcName + ' | ' + libName + ' (' + sumCount + ' events: ' +
+        let unitText = gNormalizationEnabled ? 'kilo events/s: ' : 'events: ';
+        let title = funcName + ' | ' + libName + ' (' + sumCount + ' ' + unitText +
                     sampleWeight + ')';
         this.svgStr.push(`<g><title>${title}</title> <rect x="${x}%" y="${y}" ox="${x}"
                         depth="${depth}" width="${width}%" owidth="${width}" height="15.0"
@@ -1708,6 +1717,12 @@ function initGlobalObjects() {
     gFunctionMap = gRecordInfo.functionMap;
     gSampleInfo = gRecordInfo.sampleInfo;
     gSourceFiles = gRecordInfo.sourceFiles;
+
+    // Parse normalization parameters and calculate duration
+    parseNormalizationParameters();
+    if (gNormalizationEnabled) {
+        calculateNormalizationDuration();
+    }
 }
 
 // Parse URL parameters to get pid and tid
@@ -1848,6 +1863,63 @@ let gLibList;
 let gFunctionMap;
 let gSampleInfo;
 let gSourceFiles;
+
+// Normalization related global variables
+let gNormalizationEnabled = false;
+let gNormalizationDuration = 1.0; // Default 1 second
+
+// Parse URL parameters for normalization
+function parseNormalizationParameters() {
+    const params = new URLSearchParams(window.location.search);
+    gNormalizationEnabled = params.has('norm');
+}
+
+// Calculate normalization duration based on clock events
+function calculateNormalizationDuration() {
+    for (let eventInfo of gSampleInfo) {
+        if (isClockEvent(eventInfo)) {
+            gNormalizationDuration = eventInfo.eventCount / 1000000.0; // Convert to seconds
+            console.log(`Normalization: Using clock event ${eventInfo.eventName}, duration: ${gNormalizationDuration}s`);
+            return true;
+        }
+    }
+    console.warn('Normalization: No clock event found, normalization disabled');
+    gNormalizationEnabled = false;
+    return false;
+}
+
+// Get normalized event count display
+function getNormalizedEventCount(eventCount) {
+    if (!gNormalizationEnabled || gNormalizationDuration <= 0) {
+        return eventCount.toLocaleString();
+    }
+    const kiloEventsPerSecond = (eventCount / 1000.0) / gNormalizationDuration;
+    return kiloEventsPerSecond.toFixed(1) + ' kilo events/s';
+}
+
+// Get normalized event type name
+function getNormalizedEventTypeName(eventName) {
+    if (!gNormalizationEnabled) {
+        return eventName;
+    }
+    return eventName + ' (kilo events/s)';
+}
+
+// Create sample weight function with normalization support
+function createSampleWeightFunction(eventInfo) {
+    if (gNormalizationEnabled) {
+        return (eventCount) => getNormalizedEventCount(eventCount);
+    }
+
+    // Keep original logic
+    if (isClockEvent(eventInfo)) {
+        return function (eventCount) {
+            return (eventCount / 1000000.0).toFixed(3).toLocaleString() + ' ms';
+        };
+    } else {
+        return (eventCount) => eventCount.toLocaleString();
+    }
+}
 
 function updateProgress(text, progress) {
     return () => gProgressBar.updateAsync(text, progress);
