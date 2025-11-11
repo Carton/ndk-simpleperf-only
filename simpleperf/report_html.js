@@ -1874,8 +1874,26 @@ function parseNormalizationParameters() {
     gNormalizationEnabled = params.has('norm');
 }
 
-// Calculate normalization duration based on clock events
+// Parse duration from record cmdline as fallback
+function parseDurationFromCmdline() {
+    if (!gRecordInfo.recordCmdline) {
+        return null;
+    }
+
+    // Look for --duration pattern in cmdline
+    const durationMatch = gRecordInfo.recordCmdline.match(/--duration\s+(\d+(?:\.\d+)?)/);
+    if (durationMatch && durationMatch[1]) {
+        const duration = parseFloat(durationMatch[1]);
+        console.log(`Normalization: Found duration ${duration}s from record cmdline`);
+        return duration;
+    }
+
+    return null;
+}
+
+// Calculate normalization duration based on clock events or cmdline
 function calculateNormalizationDuration() {
+    // First try to find clock events
     for (let eventInfo of gSampleInfo) {
         if (isClockEvent(eventInfo)) {
             gNormalizationDuration = eventInfo.eventCount / 1000000.0; // Convert to seconds
@@ -1883,7 +1901,17 @@ function calculateNormalizationDuration() {
             return true;
         }
     }
-    console.warn('Normalization: No clock event found, normalization disabled');
+
+    // Fallback: parse duration from record cmdline
+    const cmdDuration = parseDurationFromCmdline();
+    if (cmdDuration && cmdDuration > 0) {
+        gNormalizationDuration = cmdDuration;
+        console.log(`Normalization: Using duration ${cmdDuration}s from record cmdline (no clock event found)`);
+        return true;
+    }
+
+    // No duration source found
+    console.warn('Normalization: No clock event or --duration parameter found, normalization disabled');
     gNormalizationEnabled = false;
     return false;
 }
