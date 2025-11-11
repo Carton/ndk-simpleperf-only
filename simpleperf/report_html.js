@@ -1710,11 +1710,123 @@ function initGlobalObjects() {
     gSourceFiles = gRecordInfo.sourceFiles;
 }
 
+// Parse URL parameters to get pid and tid
+function parseUrlParameters() {
+    const params = new URLSearchParams(window.location.search);
+    return {
+        pid: params.get('pid'),
+        tid: params.get('tid'),
+        functionName: params.get('function') // optional: can also specify function name
+    };
+}
+
+// Find thread by pid and tid
+function findThreadByPidTid(pid, tid) {
+    for (let eventInfo of gSampleInfo) {
+        for (let process of eventInfo.processes) {
+            if (pid && process.pid != pid) {
+                continue;
+            }
+            for (let thread of process.threads) {
+                if (tid && thread.tid != tid) {
+                    continue;
+                }
+                return {
+                    eventInfo: eventInfo,
+                    processInfo: process,
+                    threadInfo: thread
+                };
+            }
+        }
+    }
+    return null;
+}
+
+// Find a hot function in a thread (function with highest event count)
+function findHotFunctionInThread(threadInfo) {
+    let hotFunc = null;
+    let maxEventCount = 0;
+
+    for (let lib of threadInfo.libs) {
+        for (let func of lib.functions) {
+            if (func.c[1] > maxEventCount) { // Use self event count (func.c[1])
+                maxEventCount = func.c[1];
+                hotFunc = {
+                    lib: lib,
+                    func: func
+                };
+            }
+        }
+    }
+
+    return hotFunc;
+}
+
+// Find function by name in a thread
+function findFunctionByNameInThread(threadInfo, functionName) {
+    for (let lib of threadInfo.libs) {
+        for (let func of lib.functions) {
+            let funcName = getFuncName(func.f);
+            if (funcName.includes(functionName) || functionName.includes(funcName)) {
+                return {
+                    lib: lib,
+                    func: func
+                };
+            }
+        }
+    }
+    return null;
+}
+
 function createTabs() {
     gTabs = new TabManager($('div#report_content'));
     gTabs.addTab('Chart Statistics', new ChartStatTab());
     gTabs.addTab('Sample Table', new SampleTableTab());
     gTabs.addTab('Flamegraph', new FlameGraphTab());
+}
+
+// Handle URL parameter navigation to specific function
+function handleUrlParameterNavigation() {
+    const params = parseUrlParameters();
+
+    if (!params.pid && !params.tid) {
+        // No URL parameters, use default behavior
+        return createPromise().then(() => gTabs.setActiveAsync('Chart Statistics'));
+    }
+
+    // Find the thread based on pid/tid
+    const threadData = findThreadByPidTid(params.pid, params.tid);
+    if (!threadData) {
+        console.warn(`Thread not found for pid=${params.pid}, tid=${params.tid}`);
+        return createPromise().then(() => gTabs.setActiveAsync('Chart Statistics'));
+    }
+
+    // Find function to display
+    let functionData = null;
+    if (params.functionName) {
+        functionData = findFunctionByNameInThread(threadData.threadInfo, params.functionName);
+        if (!functionData) {
+            console.warn(`Function "${params.functionName}" not found in thread ${params.tid}`);
+            functionData = findHotFunctionInThread(threadData.threadInfo);
+        }
+    } else {
+        functionData = findHotFunctionInThread(threadData.threadInfo);
+    }
+
+    if (!functionData) {
+        console.warn(`No function found for thread ${params.tid}`);
+        return createPromise().then(() => gTabs.setActiveAsync('Chart Statistics'));
+    }
+
+    // Create and show Function tab using the existing static method
+    FunctionTab.showFunction(
+        threadData.eventInfo,
+        threadData.processInfo,
+        threadData.threadInfo,
+        functionData.lib,
+        functionData.func
+    );
+    return createPromise();
 }
 
 // Global draw objects
@@ -1769,6 +1881,8 @@ createPromise()
     .then(wait(createTabs))
     .then(updateProgress('Draw ChartStat...', 40))
     .then(() => gTabs.setActiveAsync('Chart Statistics'))
+    .then(updateProgress('Handle URL parameters...', 60))
+    .then(() => handleUrlParameterNavigation())
     .then(updateProgress(null, 100))
     .then(hideProgress());
 })();
