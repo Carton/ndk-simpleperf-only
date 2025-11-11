@@ -1786,49 +1786,54 @@ function createTabs() {
 }
 
 // Handle URL parameter navigation to specific function
-async function handleUrlParameterNavigation() {
-    const params = parseUrlParameters();
+function handleUrlParameterNavigation() {
+    return createPromise((resolve) => {
+        const params = parseUrlParameters();
 
-    if (!params.pid && !params.tid) {
-        // No URL parameters, use default behavior
-        await gTabs.setActiveAsync('Chart Statistics');
-        return;
-    }
+        if (!params.pid && !params.tid) {
+            // No URL parameters, default behavior already handled by previous step
+            resolve();
+            return;
+        }
 
-    // Find the thread based on pid/tid
-    const threadData = findThreadByPidTid(params.pid, params.tid);
-    if (!threadData) {
-        console.warn(`Thread not found for pid=${params.pid}, tid=${params.tid}`);
-        await gTabs.setActiveAsync('Chart Statistics');
-        return;
-    }
+        // Find the thread based on pid/tid
+        const threadData = findThreadByPidTid(params.pid, params.tid);
+        if (!threadData) {
+            console.warn(`Thread not found for pid=${params.pid}, tid=${params.tid}`);
+            resolve();
+            return;
+        }
 
-    // Find function to display
-    let functionData = null;
-    if (params.functionName) {
-        functionData = findFunctionByNameInThread(threadData.threadInfo, params.functionName);
-        if (!functionData) {
-            console.warn(`Function "${params.functionName}" not found in thread ${params.tid}`);
+        // Find function to display
+        let functionData = null;
+        if (params.functionName) {
+            functionData = findFunctionByNameInThread(threadData.threadInfo, params.functionName);
+            if (!functionData) {
+                console.warn(`Function "${params.functionName}" not found in thread ${params.tid}`);
+                functionData = findHotFunctionInThread(threadData.threadInfo);
+            }
+        } else {
             functionData = findHotFunctionInThread(threadData.threadInfo);
         }
-    } else {
-        functionData = findHotFunctionInThread(threadData.threadInfo);
-    }
 
-    if (!functionData) {
-        console.warn(`No function found for thread ${params.tid}`);
-        await gTabs.setActiveAsync('Chart Statistics');
-        return;
-    }
+        if (!functionData) {
+            console.warn(`No function found for thread ${params.tid}`);
+            resolve();
+            return;
+        }
 
-    // Create and show Function tab using the existing static method
-    FunctionTab.showFunction(
-        threadData.eventInfo,
-        threadData.processInfo,
-        threadData.threadInfo,
-        functionData.lib,
-        functionData.func
-    );
+        // Create and show Function tab using the existing static method
+        FunctionTab.showFunction(
+            threadData.eventInfo,
+            threadData.processInfo,
+            threadData.threadInfo,
+            functionData.lib,
+            functionData.func
+        );
+
+        // Resolve after a short delay to ensure the function tab is fully rendered
+        setTimeout(resolve, 100);
+    });
 }
 
 // Global draw objects
@@ -1884,7 +1889,7 @@ createPromise()
     .then(updateProgress('Draw ChartStat...', 40))
     .then(() => gTabs.setActiveAsync('Chart Statistics'))
     .then(updateProgress('Handle URL parameters...', 60))
-    .then(() => handleUrlParameterNavigation())
+    .then(handleUrlParameterNavigation)
     .then(updateProgress(null, 100))
     .then(hideProgress());
 })();
