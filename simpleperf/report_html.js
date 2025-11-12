@@ -420,6 +420,18 @@ class ChartView {
         }
     }
 
+    // Handle clicks on table rows for navigation
+    _handleTableRowClick(clickData) {
+        const params = {
+            pid: clickData.pid,
+            tid: clickData.tid,
+            eventName: clickData.eventName,
+            functionName: clickData.functionName,
+            libraryName: clickData.libraryName
+        };
+        navigateToTarget(params);
+    }
+
     draw() {
         google.charts.setOnLoadCallback(() => this.realDraw());
     }
@@ -477,11 +489,21 @@ class ChartView {
         let firstColumn = null;
         let rows = [];
         let thisObj = this;
-        function getItem(name, eventCount, totalEventCount) {
+        function getItem(name, eventCount, totalEventCount, clickData = null) {
             let sampleWeight = thisObj.getSampleWeight(eventCount);
             let percent = (eventCount * 100.0 / totalEventCount).toFixed(2) + '%';
-            return [name, eventCount, getHtml('pre', {text: name}) +
-                        getHtml('b', {text: `${sampleWeight} (${percent})`})];
+            let nameHtml = getHtml('pre', {text: name});
+
+            // Add click handler if clickData is provided
+            if (clickData) {
+                nameHtml = getHtml('pre', {
+                    text: name,
+                    style: 'color: blue; cursor: pointer; text-decoration: underline;',
+                    onclick: `thisObj._handleTableRowClick(${JSON.stringify(clickData).replace(/"/g, '&quot;')})`
+                });
+            }
+
+            return [name, eventCount, nameHtml + getHtml('b', {text: `${sampleWeight} (${percent})`})];
         }
 
         if (state == this.states.SHOW_EVENT_INFO) {
@@ -489,28 +511,35 @@ class ChartView {
             firstColumn = 'Process';
             for (let process of this.eventInfo.processes) {
                 rows.push(getItem('Process: ' + getProcessName(process.pid), process.eventCount,
-                                  this.eventInfo.eventCount));
+                                  this.eventInfo.eventCount,
+                                  { type: 'process', pid: process.pid, eventName: this.eventInfo.eventName }));
             }
         } else if (state == this.states.SHOW_PROCESS_INFO) {
             title = 'Threads in process ' + getProcessName(this.processInfo.pid);
             firstColumn = 'Thread';
             for (let thread of this.processInfo.threads) {
                 rows.push(getItem('Thread: ' + getThreadName(thread.tid), thread.eventCount,
-                                  this.processInfo.eventCount));
+                                  this.processInfo.eventCount,
+                                  { type: 'thread', pid: this.processInfo.pid, tid: thread.tid, eventName: this.eventInfo.eventName }));
             }
         } else if (state == this.states.SHOW_THREAD_INFO) {
             title = 'Libraries in thread ' + getThreadName(this.threadInfo.tid);
             firstColumn = 'Library';
             for (let lib of this.threadInfo.libs) {
                 rows.push(getItem('Library: ' + getLibName(lib.libId), lib.eventCount,
-                                  this.threadInfo.eventCount));
+                                  this.threadInfo.eventCount,
+                                  { type: 'library', pid: this.processInfo.pid, tid: this.threadInfo.tid,
+                                    libraryName: getLibName(lib.libId), eventName: this.eventInfo.eventName }));
             }
         } else if (state == this.states.SHOW_LIB_INFO) {
             title = 'Functions in library ' + getLibName(this.libInfo.libId);
             firstColumn = 'Function';
             for (let func of this.libInfo.functions) {
                 rows.push(getItem('Function: ' + getFuncName(func.f), func.c[1],
-                                  this.libInfo.eventCount));
+                                  this.libInfo.eventCount,
+                                  { type: 'function', pid: this.processInfo.pid, tid: this.threadInfo.tid,
+                                    functionName: getFuncName(func.f), libraryName: getLibName(this.libInfo.libId),
+                                    eventName: this.eventInfo.eventName }));
             }
         }
         let data = new google.visualization.DataTable();
@@ -863,6 +892,146 @@ class FlameGraphViewList {
         createPromise().then(updateProgress('Draw FlameGraph...', 0))
             .then(() => this.drawDetails(this.flamegraphs, 100))
             .then(hideProgress());
+    }
+}
+
+// ProcessFlameGraphTab: show flamegraphs for all threads in a specific process.
+class ProcessFlameGraphTab {
+    constructor(pid, eventName = null) {
+        this.pid = pid;
+        this.eventName = eventName;
+        this.div = null;
+    }
+
+    init(div) {
+        this.div = div;
+    }
+
+    draw() {
+        let views = [];
+        createPromise()
+            .then(updateProgress('Draw Process Flamegraph...', 0))
+            .then(wait(() => {
+                this.div.empty();
+                views = this.createViewsForProcess(this.div);
+                this.views = views;
+            }))
+            .then(() => this.drawDetails(100))
+            .then(hideProgress());
+    }
+
+    drawDetails(totalProgress) {
+        // Create a proper sample weight function
+        let sampleWeightFunction = (eventCount, totalEventCount) => {
+            if (gNormalizationEnabled && gNormalizationDuration) {
+                let kiloEventsPerSecond = (eventCount / 1000.0) / gNormalizationDuration;
+                return Math.round(kiloEventsPerSecond).toLocaleString();
+            }
+            return eventCount;
+        };
+
+        return drawViewsAsync(this.views, totalProgress, (view, progress) => {
+            return createPromise()
+                .then(() => view.drawAsync(progress))
+                .then(wait(() => {
+                    // Get the flamegraph instance from the view and call drawDetails with sampleWeightFunction
+                    if (view.flamegraph) {
+                        return view.flamegraph.drawDetails(sampleWeightFunction);
+                    }
+                }))
+                .then(addProgress(progress));
+        });
+    }
+
+    createViewsForProcess(div) {
+        let views = [];
+        let threadsByEvent = new Map();
+
+        // Collect all threads for the specified process across all events
+        for (let eventInfo of gSampleInfo) {
+            // Filter by event name if specified
+            if (this.eventName && !eventInfo.eventName.includes(this.eventName) && !this.eventName.includes(eventInfo.eventName)) {
+                continue;
+            }
+
+            for (let process of eventInfo.processes) {
+                if (process.pid != this.pid) {
+                    continue;
+                }
+
+                for (let thread of process.threads) {
+                    if (!threadsByEvent.has(eventInfo)) {
+                        threadsByEvent.set(eventInfo, []);
+                    }
+                    threadsByEvent.get(eventInfo).push(thread);
+                }
+            }
+        }
+
+        // Sort threads by event count (descending) within each event
+        for (let [eventInfo, threads] of threadsByEvent) {
+            threads.sort((a, b) => b.eventCount - a.eventCount);
+        }
+
+        // Create views for each event
+        if (threadsByEvent.size == 1) {
+            let [eventInfo, threads] = threadsByEvent.entries().next().value;
+            for (let thread of threads) {
+                views.push(this.createFlameGraphView(div, eventInfo, thread));
+            }
+        } else if (threadsByEvent.size > 1) {
+            // Create tabs for multiple events
+            let id = createId();
+            div.append(createEventTabs(id));
+            let eventIndex = 0;
+            for (let [eventInfo, threads] of threadsByEvent) {
+                let subId = id + '_' + eventIndex;
+                let eventDiv = div.find(`#${subId}`);
+                for (let thread of threads) {
+                    views.push(this.createFlameGraphView(eventDiv, eventInfo, thread));
+                }
+                eventIndex++;
+            }
+            div.find(`#${id}_0-tab`).tab('show');
+        }
+
+        return views;
+    }
+
+    createFlameGraphView(div, eventInfo, thread) {
+        let title = `Process ${this.pid} Thread ${thread.tid} (${getThreadName(thread.tid)}) ` +
+                   `(Samples: ${thread.sampleCount}) - Event: ${getNormalizedEventTypeName(eventInfo.eventName)}`;
+        let totalCount = {
+            countForProcess: thread.eventCount, // For this view, thread acts as process
+            countForThread: thread.eventCount
+        };
+        let flamegraph = new FlameGraphView(div, title, totalCount, thread.g.c, false);
+
+        // Add click handler for functions in the flamegraph
+        flamegraph.onFunctionClick = (func) => {
+            FunctionTab.showFunction(eventInfo,
+                                   eventInfo.processes.find(p => p.pid == this.pid),
+                                   thread,
+                                   func.lib,
+                                   func.func);
+        };
+
+        let view = {
+            flamegraph: flamegraph,
+            drawAsync: (progress) => {
+                return createPromise()
+                    .then(() => flamegraph.draw());
+            },
+            onSampleWeightChange: () => {
+                flamegraph.onSampleWeightChange();
+            }
+        };
+        return view;
+    }
+
+    onSampleWeightChange() {
+        // Handle sample weight changes if needed
+        this.draw();
     }
 }
 
@@ -1723,14 +1892,15 @@ function initGlobalObjects() {
     }
 }
 
-// Parse URL parameters to get pid, tid, and event
+// Parse URL parameters to get pid, tid, event, function and library
 function parseUrlParameters() {
     const params = new URLSearchParams(window.location.search);
     return {
         pid: params.get('pid'),
         tid: params.get('tid'),
         eventName: params.get('event'), // optional: specify event name
-        functionName: params.get('function') // optional: can also specify function name
+        functionName: params.get('function'), // optional: can also specify function name
+        libraryName: params.get('library') // optional: specify library name
     };
 }
 
@@ -1781,9 +1951,17 @@ function findHotFunctionInThread(threadInfo) {
     return hotFunc;
 }
 
-// Find function by name in a thread
-function findFunctionByNameInThread(threadInfo, functionName) {
+// Find function by name in a thread, optionally filtered by library name
+function findFunctionByNameInThread(threadInfo, functionName, libraryName = null) {
     for (let lib of threadInfo.libs) {
+        // If libraryName is specified, check if it matches
+        if (libraryName) {
+            let libName = getLibName(lib.libId);
+            if (!libName.includes(libraryName) && !libraryName.includes(libName)) {
+                continue;
+            }
+        }
+
         for (let func of lib.functions) {
             let funcName = getFuncName(func.f);
             if (funcName.includes(functionName) || functionName.includes(funcName)) {
@@ -1797,6 +1975,17 @@ function findFunctionByNameInThread(threadInfo, functionName) {
     return null;
 }
 
+// Find library by name in a thread
+function findLibraryByName(threadInfo, libraryName) {
+    for (let lib of threadInfo.libs) {
+        let libName = getLibName(lib.libId);
+        if (libName.includes(libraryName) || libraryName.includes(libName)) {
+            return lib;
+        }
+    }
+    return null;
+}
+
 function createTabs() {
     gTabs = new TabManager($('div#report_content'));
     gTabs.addTab('Chart Statistics', new ChartStatTab());
@@ -1804,13 +1993,22 @@ function createTabs() {
     gTabs.addTab('Flamegraph', new FlameGraphTab());
 }
 
-// Handle URL parameter navigation to specific function
-function handleUrlParameterNavigation() {
+// Unified navigation function for different types of jumps
+function navigateToTarget(params) {
     return createPromise((resolve) => {
-        const params = parseUrlParameters();
+        // If only pid is specified (no tid and no functionName), navigate to ProcessFlameGraphTab
+        if (params.pid && !params.tid && !params.functionName) {
+            const title = `Process ${params.pid}`;
+            let tab = gTabs.findTab(title);
+            if (!tab) {
+                tab = gTabs.addTab(title, new ProcessFlameGraphTab(params.pid, params.eventName));
+            }
+            gTabs.setActiveAsync(title).then(resolve);
+            return;
+        }
 
+        // Otherwise, navigate to FunctionTab
         if (!params.pid && !params.tid) {
-            // No URL parameters, default behavior already handled by previous step
             resolve();
             return;
         }
@@ -1826,9 +2024,9 @@ function handleUrlParameterNavigation() {
         // Find function to display
         let functionData = null;
         if (params.functionName) {
-            functionData = findFunctionByNameInThread(threadData.threadInfo, params.functionName);
+            functionData = findFunctionByNameInThread(threadData.threadInfo, params.functionName, params.libraryName);
             if (!functionData) {
-                console.warn(`Function "${params.functionName}" not found in thread ${params.tid}`);
+                console.warn(`Function "${params.functionName}" not found in thread ${params.tid} with library filter "${params.libraryName}"`);
                 functionData = findHotFunctionInThread(threadData.threadInfo);
             }
         } else {
@@ -1849,10 +2047,22 @@ function handleUrlParameterNavigation() {
             functionData.lib,
             functionData.func
         );
-
         // Resolve after a short delay to ensure the function tab is fully rendered
         setTimeout(resolve, 100);
     });
+}
+
+// Handle URL parameter navigation to specific function or process
+function handleUrlParameterNavigation() {
+    const params = parseUrlParameters();
+
+    if (!params.pid && !params.tid) {
+        // No URL parameters, default behavior already handled by previous step
+        return createPromise((resolve) => resolve());
+    }
+
+    // Use the unified navigation function
+    return navigateToTarget(params);
 }
 
 // Global draw objects

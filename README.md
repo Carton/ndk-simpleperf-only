@@ -46,10 +46,17 @@ Support direct navigation to specific processes, threads, and functions via URL 
 - `tid`: Thread ID (optional, can be used alone or with pid)
 - `event`: Event name (optional, specifies which event type to analyze in multi-event profiling)
 - `function`: Function name (optional, supports partial matching)
+- `library`: Library name (optional, supports partial matching, used to filter function searches)
 
 **Navigation Behavior:**
 
-1. **Thread Lookup** (`findThreadByPidTid`):
+1. **Process-Only Navigation**:
+   - **If only `pid` is specified** (no `tid` and no `function`): Creates a new `ProcessFlameGraphTab` showing all threads in the specified process
+   - Threads are sorted by event count (descending) within each event type
+   - Supports event filtering via `event` parameter
+   - Functions in flamegraphs are clickable for detailed analysis
+
+2. **Thread Lookup** (`findThreadByPidTid`):
    - Searches through all event types and processes
    - If `pid` is specified, filters processes by PID
    - If `tid` is specified, filters threads by TID
@@ -57,9 +64,10 @@ Support direct navigation to specific processes, threads, and functions via URL 
    - All parameters are optional - you can specify any combination
    - Returns the first matching thread with associated event info and process info
 
-2. **Function Selection**:
+3. **Function Selection**:
    - **If `function` parameter is provided** (`findFunctionByNameInThread`):
      - Performs bidirectional substring matching: function name includes parameter OR parameter includes function name
+     - If `library` parameter is provided, filters functions to those in matching libraries
      - Searches through all libraries and functions in the thread
      - If not found, falls back to showing the hottest function in that thread
    - **If `function` parameter is not provided** (`findHotFunctionInThread`):
@@ -67,7 +75,7 @@ Support direct navigation to specific processes, threads, and functions via URL 
      - Subtree event count includes the function itself plus all its callees
      - This ensures the most significant performance hotspot is displayed
 
-3. **Function Display**:
+4. **Function Display**:
    - Uses `FunctionTab.showFunction()` static method to display function details
    - Creates a new "Function" tab if it doesn't exist
    - Shows callgraph, reverse callgraph, annotated source code, and disassembly (if available)
@@ -81,11 +89,20 @@ Each function object contains:
 
 **Examples:**
 ```
+# Navigate to process 1234, showing all threads in ProcessFlameGraphTab
+report.html?pid=1234
+
+# Navigate to process 1234 with event filtering
+report.html?pid=1234&event=instructions
+
 # Navigate to process 1234, thread 5678, showing the hottest function
 report.html?pid=1234&tid=5678
 
 # Navigate to a specific function (partial name matching)
 report.html?pid=1234&tid=5678&function=main
+
+# Navigate to a specific function within a specific library
+report.html?pid=1234&tid=5678&function=processData&library=mylib
 
 # Navigate using only tid (searches all processes)
 report.html?tid=5678
@@ -99,9 +116,27 @@ report.html?pid=1234&tid=5678&event=cycles&function=processData
 # Event name partial matching (matches 'instructions', 'branch-instructions', etc.)
 report.html?pid=1234&tid=5678&event=instr
 
+# Library name partial matching
+report.html?pid=1234&tid=5678&function=render&library=core
+
 # Combine normalization and URL navigation with specific event
 report.html?norm&pid=1234&tid=5678&event=instructions&function=processData
 ```
+
+### 3. Interactive Clickable Elements
+
+**Chart Statistics Navigation:**
+- Process, Thread, Library, and Function rows in tables are clickable
+- Clicking any row navigates to the corresponding detailed view
+- Blue underlined text indicates clickable elements
+
+**Sample Table Navigation:**
+- All function rows in the sample table are clickable
+- Clicking opens the function detail view with callgraphs and source code
+
+**Flamegraph Integration:**
+- Functions in all flamegraphs are clickable for detailed analysis
+- ProcessFlameGraphTab functions also support navigation to FunctionTab
 
 ## License
 
