@@ -410,14 +410,16 @@ class ChartView {
         if (selectedItem) {
             let state = this._getState();
 
-            // Check if we have click data for navigation
-            if (this._pieChartClickData && this._pieChartClickData[selectedItem.row]) {
-                let clickData = this._pieChartClickData[selectedItem.row];
-                this._handleTableRowClick(clickData);
-                return;
+            // Only navigate for function clicks (last level library -> function)
+            if (state == this.states.SHOW_LIB_INFO) {
+                if (this._pieChartClickData && this._pieChartClickData[selectedItem.row]) {
+                    let clickData = this._pieChartClickData[selectedItem.row];
+                    this._handleTableRowClick(clickData);
+                    return;
+                }
             }
 
-            // Original behavior for drilling down
+            // Original behavior for drilling down (proc -> thread -> library)
             if (state == this.states.SHOW_EVENT_INFO) {
                 this.processInfo = this.eventInfo.processes[selectedItem.row];
             } else if (state == this.states.SHOW_PROCESS_INFO) {
@@ -494,12 +496,7 @@ class ChartView {
         if (this.libInfo) {
             rows.push(['Library: ' + getLibName(this.libInfo.libId),
                        this.getSampleWeight(this.libInfo.eventCount)]);
-            clickData.push(this._createClickData('library', {
-                pid: this.processInfo ? this.processInfo.pid : null,
-                tid: this.threadInfo ? this.threadInfo.tid : null,
-                libraryName: getLibName(this.libInfo.libId),
-                eventName: this.eventInfo.eventName
-            }));
+            clickData.push(null); // Library row is not clickable
         }
 
         let data = new google.visualization.DataTable();
@@ -535,8 +532,8 @@ class ChartView {
             }
         });
 
-        // Set cursor style for clickable rows
-        wrapperDiv.find('tr').each(function(index) {
+        // Set cursor style for clickable rows (skip header and footer)
+        wrapperDiv.find('tbody tr').each(function(index) {
             if (clickData[index]) {
                 $(this).css('cursor', 'pointer');
             }
@@ -560,19 +557,12 @@ class ChartView {
                         getHtml('b', {text: `${sampleWeight} (${percent})`})];
         }
 
-        // Store click data for pie chart items
-        this._pieChartClickData = [];
-
         if (state == this.states.SHOW_EVENT_INFO) {
             title = 'Processes in event type ' + this.eventInfo.eventName;
             firstColumn = 'Process';
             for (let process of this.eventInfo.processes) {
                 rows.push(getItem('Process: ' + getProcessName(process.pid), process.eventCount,
                                   this.eventInfo.eventCount));
-                this._pieChartClickData.push(this._createClickData('process', {
-                    pid: process.pid,
-                    eventName: this.eventInfo.eventName
-                }));
             }
         } else if (state == this.states.SHOW_PROCESS_INFO) {
             title = 'Threads in process ' + getProcessName(this.processInfo.pid);
@@ -580,11 +570,6 @@ class ChartView {
             for (let thread of this.processInfo.threads) {
                 rows.push(getItem('Thread: ' + getThreadName(thread.tid), thread.eventCount,
                                   this.processInfo.eventCount));
-                this._pieChartClickData.push(this._createClickData('thread', {
-                    pid: this.processInfo.pid,
-                    tid: thread.tid,
-                    eventName: this.eventInfo.eventName
-                }));
             }
         } else if (state == this.states.SHOW_THREAD_INFO) {
             title = 'Libraries in thread ' + getThreadName(this.threadInfo.tid);
@@ -592,16 +577,12 @@ class ChartView {
             for (let lib of this.threadInfo.libs) {
                 rows.push(getItem('Library: ' + getLibName(lib.libId), lib.eventCount,
                                   this.threadInfo.eventCount));
-                this._pieChartClickData.push(this._createClickData('library', {
-                    pid: this.processInfo.pid,
-                    tid: this.threadInfo.tid,
-                    libraryName: getLibName(lib.libId),
-                    eventName: this.eventInfo.eventName
-                }));
             }
         } else if (state == this.states.SHOW_LIB_INFO) {
             title = 'Functions in library ' + getLibName(this.libInfo.libId);
             firstColumn = 'Function';
+            // Store click data only for function level (last level)
+            this._pieChartClickData = [];
             for (let func of this.libInfo.functions) {
                 rows.push(getItem('Function: ' + getFuncName(func.f), func.c[1],
                                   this.libInfo.eventCount));
@@ -972,8 +953,8 @@ class FlameGraphViewList {
 
 // ProcessFlameGraphTab: show flamegraphs for all threads in a specific process.
 class ProcessFlameGraphTab {
-    constructor(pid, eventName = null) {
-        this.pid = pid;
+    constructor(eventName = null) {
+        this.pid = null;
         this.eventName = eventName;
         this.div = null;
         this.selectorView = null;
@@ -986,6 +967,13 @@ class ProcessFlameGraphTab {
         this.div = div;
     }
 
+    setProcessAndEvent(pid, eventName) {
+        this.pid = pid;
+        this.eventName = eventName;
+        // Clear cache when process or event changes
+        this._cachedThreadCount = null;
+    }
+
     draw() {
         createPromise()
             .then(updateProgress('Draw Process Flamegraph...', 0))
@@ -993,9 +981,34 @@ class ProcessFlameGraphTab {
                 this.div.empty();
                 this.views = [];
 
-                // Add sample weight selector
+                // Add sample weight selector - use the first available event or create a mock one
+                let eventInfoForSelector = null;
+                if (this.eventName) {
+                    // Find the specific event
+                    eventInfoForSelector = gSampleInfo.find(event =>
+                        event.eventName === this.eventName ||
+                        event.eventName.includes(this.eventName) ||
+                        this.eventName.includes(event.eventName)
+                    );
+                }
+
+                // If no specific event found, use the first event
+                if (!eventInfoForSelector && gSampleInfo.length > 0) {
+                    eventInfoForSelector = gSampleInfo[0];
+                }
+
+                // Create a mock eventInfo if needed (unlikely with real data)
+                if (!eventInfoForSelector) {
+                    console.warn('No eventInfo found for ProcessFlameGraphTab, using mock data');
+                    eventInfoForSelector = {
+                        eventName: 'selected',
+                        eventCount: 0,
+                        processes: []
+                    };
+                }
+
                 this.selectorView = new SampleWeightSelectorView(
-                    this.div, {eventName: this.eventName || 'selected'},
+                    this.div, eventInfoForSelector,
                     () => this.onSampleWeightChange());
 
                 // Add flamegraph container
@@ -1083,6 +1096,12 @@ class ProcessFlameGraphTab {
 
     _getFilteredThreads() {
         let filteredThreads = [];
+
+        if (!this.pid) {
+            console.warn('ProcessFlameGraphTab: pid is null, no threads to display');
+            return filteredThreads;
+        }
+
         for (let eventInfo of gSampleInfo) {
             if (this.eventName && !eventInfo.eventName.includes(this.eventName) && !this.eventName.includes(eventInfo.eventName)) {
                 continue;
@@ -1130,8 +1149,13 @@ class ProcessFlameGraphTab {
     createFlameGraphView(div, eventInfo, thread) {
         let title = `Process ${this.pid} Thread ${thread.tid} (${getThreadName(thread.tid)}) ` +
                    `(Samples: ${thread.sampleCount}) - Event: ${getNormalizedEventTypeName(eventInfo.eventName)}`;
+
+        // Find the process info to get correct process event count
+        let processInfo = eventInfo.processes.find(p => p.pid == this.pid);
+        let countForProcess = processInfo ? processInfo.eventCount : thread.eventCount;
+
         let totalCount = {
-            countForProcess: thread.eventCount, // For this view, thread acts as process
+            countForProcess: countForProcess,
             countForThread: thread.eventCount
         };
         let flamegraph = new FlameGraphView(div, title, totalCount, thread.g.c, false);
@@ -1139,7 +1163,7 @@ class ProcessFlameGraphTab {
         // Add click handler for functions in the flamegraph
         flamegraph.onFunctionClick = (func) => {
             FunctionTab.showFunction(eventInfo,
-                                   eventInfo.processes.find(p => p.pid == this.pid),
+                                   processInfo, // Use the found processInfo
                                    thread,
                                    func.lib,
                                    func.func);
@@ -2132,12 +2156,29 @@ function navigateToTarget(params) {
     return createPromise((resolve) => {
         // If only pid is specified (no tid and no functionName), navigate to ProcessFlameGraphTab
         if (params.pid && !params.tid && !params.functionName) {
-            const title = `Process ${params.pid}`;
+            const title = 'Process';
             let tab = gTabs.findTab(title);
+
             if (!tab) {
-                tab = gTabs.addTab(title, new ProcessFlameGraphTab(params.pid, params.eventName));
+                tab = gTabs.addTab(title, new ProcessFlameGraphTab(params.eventName));
             }
-            gTabs.setActiveAsync(title).then(resolve);
+
+            // Follow FunctionTab pattern: activate tab first, then set data
+            gTabs.setActiveAsync(title).then(() => {
+                // Set the process and event for the existing tab
+                if (tab && tab.setProcessAndEvent) {
+                    tab.setProcessAndEvent(params.pid, params.eventName);
+                } else {
+                    console.warn('setProcessAndEvent method not available');
+                }
+
+                // Redraw the tab with new process data
+                if (tab && tab.draw) {
+                    tab.draw().then(resolve);
+                } else {
+                    resolve();
+                }
+            });
             return;
         }
 
