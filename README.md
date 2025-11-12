@@ -1,6 +1,6 @@
 # ndk-simpleperf-only
 
-A streamlined version of simpleperf report functionality extracted from Android NDK r29. This project focuses on simpleperf's performance reporting and visualization capabilities, removing unnecessary components and adding two key features to support integration with other web applications.
+A simplified version of simpleperf report functionality extracted from Android NDK r29. This project focuses on simpleperf's performance reporting and visualization capabilities, removing unnecessary components and adding two key features to support integration with other web applications.
 
 ## Project Background
 
@@ -91,105 +91,6 @@ report.html?tid=5678
 # Combine normalization and URL navigation
 report.html?norm&pid=1234&tid=5678&function=processData
 ```
-
-## Technical Implementation Details
-
-### Normalization Implementation
-
-Normalization functionality is implemented in `report_html.js`:
-
-**Key Functions:**
-
-1. **`parseNormalizationParameters()`**:
-   - Checks URL parameters using `URLSearchParams`
-   - Sets `gNormalizationEnabled = true` if `norm` parameter exists
-   - Called during `initGlobalObjects()`
-
-2. **`calculateNormalizationDuration()`**:
-   - Parses duration from the `--duration` parameter in record command line
-   - Uses regex pattern `/--duration\s+(\d+(?:\.\d+)?)/` to extract duration value
-   - Supports both integer and decimal duration values in seconds
-   - Disables normalization if no duration parameter is found
-
-3. **`parseDurationFromCmdline()`**:
-   - Extracts duration from `gRecordInfo.recordCmdline` using regex
-   - Pattern: `/--duration\s+(\d+(?:\.\d+)?)/`
-   - Supports both integer and decimal duration values
-
-4. **`getNormalizedEventCount(eventCount)`**:
-   - Formula: `(eventCount / 1000.0) / gNormalizationDuration`
-   - Rounds result using `Math.round()`
-   - Formats with `toLocaleString()` for thousands separators
-   - Returns original count if normalization is disabled
-
-5. **`getNormalizedEventTypeName(eventName)`**:
-   - Appends `' (kilo events/s)'` suffix when normalization is enabled
-   - Used in event type tabs and chart titles
-
-6. **`createSampleWeightFunction(eventInfo)`**:
-   - Creates a function that converts event counts to display strings
-   - When normalization is enabled, returns `getNormalizedEventCount`
-   - Otherwise, uses original logic (ms for clock events, locale string for others)
-
-**Global Variables:**
-- `gNormalizationEnabled`: Boolean flag indicating if normalization is active
-- `gNormalizationDuration`: Duration in seconds (default: 1.0)
-
-**Integration Points:**
-- `ChartView`: Uses normalized event type names and sample weights
-- `SampleTableWeightSelectorView`: Adds "Show kilo events/s" option when normalization enabled
-- `FlameGraphView`: Displays normalized counts in tooltips and titles
-- `SampleWeightSelectorView`: Supports normalized count option for flamegraphs
-
-### URL Parameter Navigation Implementation
-
-URL parameter navigation functionality includes:
-
-**Key Functions:**
-
-1. **`parseUrlParameters()`**:
-   - Uses `URLSearchParams(window.location.search)` to parse query string
-   - Returns object with `pid`, `tid`, and `functionName` properties
-   - All parameters are optional strings (can be null)
-
-2. **`findThreadByPidTid(pid, tid)`**:
-   - Iterates through all event types in `gSampleInfo`
-   - For each event type, iterates through all processes
-   - Filters by PID if provided (string comparison after conversion)
-   - Filters by TID if provided (string comparison after conversion)
-   - Returns first match with structure: `{eventInfo, processInfo, threadInfo}`
-   - Returns `null` if no match found
-
-3. **`findHotFunctionInThread(threadInfo)`**:
-   - Iterates through all libraries (`threadInfo.libs`)
-   - For each library, iterates through all functions
-   - Compares `func.c[2]` (subtree event count) to find maximum
-   - Returns `{lib, func}` object with hottest function
-   - Returns `null` if thread has no functions
-
-4. **`findFunctionByNameInThread(threadInfo, functionName)`**:
-   - Performs bidirectional substring matching:
-     - `funcName.includes(functionName)` OR
-     - `functionName.includes(funcName)`
-   - Case-sensitive matching
-   - Returns first match found
-   - Returns `null` if no match found
-
-5. **`handleUrlParameterNavigation()`**:
-   - Returns a Promise for asynchronous execution
-   - Called during page load at 60% progress (after tabs are created)
-   - If no pid/tid provided, resolves immediately (default behavior)
-   - Finds thread, then function, then calls `FunctionTab.showFunction()`
-   - Includes error handling with console warnings
-   - Uses 100ms delay to ensure function tab is fully rendered
-
-**FunctionTab Integration:**
-
-- `FunctionTab.showFunction()` is a static method that:
-  - Creates or finds the "Function" tab
-  - Activates the tab asynchronously
-  - Calls `setFunction()` to display function details
-  - Shows callgraph, reverse callgraph, source code, and disassembly
 
 ## License
 
