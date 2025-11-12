@@ -981,6 +981,7 @@ class ProcessFlameGraphTab {
         this.flamegraphDiv = null;
         this.flamegraphs = [];
         this.moreButton = null;
+        this._cachedThreads = null;
     }
 
     init(div) {
@@ -990,8 +991,7 @@ class ProcessFlameGraphTab {
     setProcessAndEvent(pid, eventName) {
         this.pid = pid;
         this.eventName = eventName;
-        // Clear cache when process or event changes
-        this._cachedThreadCount = null;
+        this._invalidateThreadCache();
     }
 
     draw() {
@@ -1092,12 +1092,12 @@ class ProcessFlameGraphTab {
         }
     }
 
+    _invalidateThreadCache() {
+        this._cachedThreads = null;
+    }
+
     _getTotalFlameGraphCount() {
-        // Cache the result to avoid recalculation
-        if (!this._cachedThreadCount) {
-            this._cachedThreadCount = this._getFilteredThreads().length;
-        }
-        return this._cachedThreadCount;
+        return this._getFilteredThreads().length;
     }
 
     _createFlameGraphViews(count, startIndex) {
@@ -1115,6 +1115,10 @@ class ProcessFlameGraphTab {
     }
 
     _getFilteredThreads() {
+        if (this._cachedThreads !== null) {
+            return this._cachedThreads;
+        }
+
         let filteredThreads = [];
 
         if (!this.pid) {
@@ -1140,7 +1144,8 @@ class ProcessFlameGraphTab {
 
         // Sort threads by event count (descending)
         filteredThreads.sort((a, b) => b.thread.eventCount - a.thread.eventCount);
-        return filteredThreads;
+        this._cachedThreads = filteredThreads;
+        return this._cachedThreads;
     }
 
     drawDetails(flamegraphViews, totalProgress) {
@@ -2285,6 +2290,7 @@ let gSourceFiles;
 // Normalization related global variables
 let gNormalizationEnabled = false;
 let gNormalizationDuration = 1.0; // Default 1 second
+let gNormalizationScale = 0.0;
 
 // Parse URL parameters for normalization
 function parseNormalizationParameters() {
@@ -2315,6 +2321,7 @@ function calculateNormalizationDuration() {
     const cmdDuration = parseDurationFromCmdline();
     if (cmdDuration && cmdDuration > 0) {
         gNormalizationDuration = cmdDuration;
+        gNormalizationScale = 1.0 / (1000.0 * gNormalizationDuration);
         console.log(`Normalization: Using duration ${cmdDuration}s from record cmdline`);
         return true;
     }
@@ -2323,16 +2330,18 @@ function calculateNormalizationDuration() {
     console.warn('Normalization: No --duration parameter found in record cmdline, normalization disabled');
     console.warn('Please use --duration parameter in your perf record command for accurate normalization');
     gNormalizationEnabled = false;
+    gNormalizationDuration = 1.0;
+    gNormalizationScale = 0.0;
     return false;
 }
 
 // Get normalized event count display
 function getNormalizedEventCount(eventCount) {
-    if (!gNormalizationEnabled || gNormalizationDuration <= 0) {
+    if (!gNormalizationEnabled || gNormalizationScale <= 0) {
         return eventCount.toLocaleString();
     }
-    const kiloEventsPerSecond = (eventCount / 1000.0) / gNormalizationDuration;
-    return Math.round(kiloEventsPerSecond).toLocaleString();
+    const normalizedValue = Math.round(eventCount * gNormalizationScale);
+    return normalizedValue.toLocaleString();
 }
 
 // Get normalized event type name
