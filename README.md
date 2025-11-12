@@ -17,14 +17,9 @@ This enables other web applications to easily integrate simpleperf's flamegraph 
 
 Enable normalization via the URL parameter `?norm` to convert event counts to **kilo events/s** (thousand events per second) format, making it easier to compare performance data across different durations.
 
-**Normalization Duration Calculation Priority:**
+**Normalization Duration Calculation:**
 
-1. **Primary method**: Automatically calculate duration from clock events (cpu-clock or task-clock)
-   - Formula: `duration = eventCount / 1000000.0` (converts nanoseconds to seconds)
-   - Clock events are identified by checking if event name includes `'task-clock'` or `'cpu-clock'`
-   - This method is preferred because it provides accurate duration based on actual profiling time
-
-2. **Fallback method**: Parse duration from the `--duration` parameter in the record command line
+The duration is parsed from the `--duration` parameter in the record command line. This provides accurate wall-clock time for calculating kilo events/s values.
 
 **Normalization Formula:**
 ```
@@ -111,11 +106,10 @@ Normalization functionality is implemented in `report_html.js`:
    - Called during `initGlobalObjects()`
 
 2. **`calculateNormalizationDuration()`**:
-   - Iterates through `gSampleInfo` array to find clock events
-   - Uses `isClockEvent(eventInfo)` to identify clock events
-   - Calculates duration: `eventCount / 1000000.0` (nanoseconds to seconds)
-   - Falls back to `parseDurationFromCmdline()` if no clock events found
-   - Disables normalization if no duration source is available
+   - Parses duration from the `--duration` parameter in record command line
+   - Uses regex pattern `/--duration\s+(\d+(?:\.\d+)?)/` to extract duration value
+   - Supports both integer and decimal duration values in seconds
+   - Disables normalization if no duration parameter is found
 
 3. **`parseDurationFromCmdline()`**:
    - Extracts duration from `gRecordInfo.recordCmdline` using regex

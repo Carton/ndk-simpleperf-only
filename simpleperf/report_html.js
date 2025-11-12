@@ -1889,27 +1889,19 @@ function parseDurationFromCmdline() {
     return null;
 }
 
-// Calculate normalization duration based on clock events or cmdline
+// Calculate normalization duration based on cmdline
 function calculateNormalizationDuration() {
-    // First try to find clock events
-    for (let eventInfo of gSampleInfo) {
-        if (isClockEvent(eventInfo)) {
-            gNormalizationDuration = eventInfo.eventCount / 1000000.0; // Convert to seconds
-            console.log(`Normalization: Using clock event ${eventInfo.eventName}, duration: ${gNormalizationDuration}s`);
-            return true;
-        }
-    }
-
-    // Fallback: parse duration from record cmdline
+    // Try to parse duration from record cmdline
     const cmdDuration = parseDurationFromCmdline();
     if (cmdDuration && cmdDuration > 0) {
         gNormalizationDuration = cmdDuration;
-        console.log(`Normalization: Using duration ${cmdDuration}s from record cmdline (no clock event found)`);
+        console.log(`Normalization: Using duration ${cmdDuration}s from record cmdline`);
         return true;
     }
 
     // No duration source found
-    console.warn('Normalization: No clock event or --duration parameter found, normalization disabled');
+    console.warn('Normalization: No --duration parameter found in record cmdline, normalization disabled');
+    console.warn('Please use --duration parameter in your perf record command for accurate normalization');
     gNormalizationEnabled = false;
     return false;
 }
