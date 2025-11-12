@@ -995,7 +995,7 @@ class ProcessFlameGraphTab {
     }
 
     draw() {
-        createPromise()
+        return createPromise()
             .then(updateProgress('Draw Process Flamegraph...', 0))
             .then(wait(() => {
                 this.div.empty();
