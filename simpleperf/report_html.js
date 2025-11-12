@@ -197,10 +197,15 @@ let createId = function() {
 class TabManager {
     constructor(divContainer) {
         let id = createId();
-        divContainer.append(`<ul class="nav nav-pills mb-3 mt-3 ml-3" id="${id}" role="tablist">
-            </ul><hr/><div class="tab-content" id="${id}Content"></div>`);
+        divContainer.append(`
+            <div class="d-flex justify-content-between align-items-center mb-3 mt-3 ml-3">
+                <ul class="nav nav-pills" id="${id}" role="tablist">
+                </ul>
+                <div class="ml-auto" id="${id}Status"></div>
+            </div><hr/><div class="tab-content" id="${id}Content"></div>`);
         this.ul = divContainer.find(`#${id}`);
         this.content = divContainer.find(`#${id}Content`);
+        this.statusContainer = divContainer.find(`#${id}Status`);
         // Map from title to [tabObj, drawn=false|true].
         this.tabs = new Map();
         this.tabActiveCallback = null;
@@ -252,7 +257,7 @@ class TabManager {
 }
 
 function createEventTabs(id) {
-    let ul = `<ul class="nav nav-pills mb-3 mt-3 ml-3" id="${id}" role="tablist">`;
+    let ul = `<ul class="nav nav-pills" id="${id}" role="tablist">`;
     let content = `<div class="tab-content" id="${id}Content">`;
     for (let i = 0; i < gSampleInfo.length; ++i) {
         let subId = id + '_' + i;
@@ -268,7 +273,12 @@ function createEventTabs(id) {
     }
     ul += '</ul>';
     content += '</div>';
-    return ul + content;
+
+    return `
+        <div class="d-flex justify-content-between align-items-center mb-3 mt-3 ml-3">
+            ${ul}
+            <div class="ml-auto" id="${id}Status"></div>
+        </div><hr/>${content}`;
 }
 
 function createViewsForEvents(div, createViewCallback) {
@@ -519,19 +529,6 @@ class ChartView {
             },
         });
 
-        // Add click event handler
-        let thisObj = this;
-        google.visualization.events.addListener(table, 'select', () => {
-            let selection = table.getSelection();
-            if (selection.length > 0) {
-                let row = selection[0].row;
-                let data = clickData[row];
-                if (data) {
-                    thisObj._handleTableRowClick(data);
-                }
-            }
-        });
-
         if (this._getState() != this.states.SHOW_EVENT_INFO) {
             $('<button type="button" class="btn btn-primary">Back</button>').appendTo(this.div)
                 .click(() => this._goBack());
@@ -540,11 +537,21 @@ class ChartView {
         // Add navigation buttons for clickable rows
         wrapperDiv.find('tbody tr').each((index, element) => {
             if (clickData[index]) {
+                const clickItem = clickData[index];
+                let titleText = '';
+
+                // Generate detailed title based on type
+                if (clickItem.type === 'process') {
+                    titleText = `View all threads in process ${clickItem.pid}`;
+                } else if (clickItem.type === 'thread') {
+                    titleText = `View hottest function in thread ${clickItem.tid}`;
+                }
+
                 $(element).find('td').first().append(`
                     <button type="button" class="btn btn-sm btn-outline-primary ml-2"
                             style="margin-top: 2px; padding: 2px 6px; font-size: 12px;"
-                            title="Navigate to ${clickData[index].type}">
-                        Go
+                            title="${titleText}">
+                        View Flamegraph
                     </button>
                 `);
 
@@ -2162,6 +2169,15 @@ function createTabs() {
     gTabs.addTab('Chart Statistics', new ChartStatTab());
     gTabs.addTab('Sample Table', new SampleTableTab());
     gTabs.addTab('Flamegraph', new FlameGraphTab());
+
+    // Add normalization status if enabled
+    if (gNormalizationEnabled) {
+        gTabs.statusContainer.html(`
+            <span class="badge badge-info">
+                Normalized (kilo events/s)
+            </span>
+        `);
+    }
 }
 
 // Unified navigation function for different types of jumps
