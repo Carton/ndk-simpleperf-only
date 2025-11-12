@@ -1723,19 +1723,25 @@ function initGlobalObjects() {
     }
 }
 
-// Parse URL parameters to get pid and tid
+// Parse URL parameters to get pid, tid, and event
 function parseUrlParameters() {
     const params = new URLSearchParams(window.location.search);
     return {
         pid: params.get('pid'),
         tid: params.get('tid'),
+        eventName: params.get('event'), // optional: specify event name
         functionName: params.get('function') // optional: can also specify function name
     };
 }
 
-// Find thread by pid and tid
-function findThreadByPidTid(pid, tid) {
+// Find thread by pid, tid, and optional event name
+function findThreadByPidTid(pid, tid, eventName) {
     for (let eventInfo of gSampleInfo) {
+        // If eventName is specified, check if it matches
+        if (eventName && !eventInfo.eventName.includes(eventName) && !eventName.includes(eventInfo.eventName)) {
+            continue;
+        }
+
         for (let process of eventInfo.processes) {
             if (pid && process.pid != pid) {
                 continue;
@@ -1809,10 +1815,10 @@ function handleUrlParameterNavigation() {
             return;
         }
 
-        // Find the thread based on pid/tid
-        const threadData = findThreadByPidTid(params.pid, params.tid);
+        // Find the thread based on pid/tid and optional event name
+        const threadData = findThreadByPidTid(params.pid, params.tid, params.eventName);
         if (!threadData) {
-            console.warn(`Thread not found for pid=${params.pid}, tid=${params.tid}`);
+            console.warn(`Thread not found for pid=${params.pid}, tid=${params.tid}, event=${params.eventName}`);
             resolve();
             return;
         }

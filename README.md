@@ -44,6 +44,7 @@ Support direct navigation to specific processes, threads, and functions via URL 
 **Supported Parameters:**
 - `pid`: Process ID (optional, can be used alone or with tid)
 - `tid`: Thread ID (optional, can be used alone or with pid)
+- `event`: Event name (optional, specifies which event type to analyze in multi-event profiling)
 - `function`: Function name (optional, supports partial matching)
 
 **Navigation Behavior:**
@@ -52,7 +53,8 @@ Support direct navigation to specific processes, threads, and functions via URL 
    - Searches through all event types and processes
    - If `pid` is specified, filters processes by PID
    - If `tid` is specified, filters threads by TID
-   - Both parameters are optional - you can specify only pid, only tid, or both
+   - If `event` is specified, filters events by name using bidirectional substring matching
+   - All parameters are optional - you can specify any combination
    - Returns the first matching thread with associated event info and process info
 
 2. **Function Selection**:
@@ -88,8 +90,17 @@ report.html?pid=1234&tid=5678&function=main
 # Navigate using only tid (searches all processes)
 report.html?tid=5678
 
-# Combine normalization and URL navigation
-report.html?norm&pid=1234&tid=5678&function=processData
+# Navigate to specific event type (useful in multi-event profiling)
+report.html?pid=1234&tid=5678&event=instructions
+
+# Combine event and function navigation
+report.html?pid=1234&tid=5678&event=cycles&function=processData
+
+# Event name partial matching (matches 'instructions', 'branch-instructions', etc.)
+report.html?pid=1234&tid=5678&event=instr
+
+# Combine normalization and URL navigation with specific event
+report.html?norm&pid=1234&tid=5678&event=instructions&function=processData
 ```
 
 ## License
