@@ -409,6 +409,15 @@ class ChartView {
         let selectedItem = chart.getSelection()[0];
         if (selectedItem) {
             let state = this._getState();
+
+            // Check if we have click data for navigation
+            if (this._pieChartClickData && this._pieChartClickData[selectedItem.row]) {
+                let clickData = this._pieChartClickData[selectedItem.row];
+                this._handleTableRowClick(clickData);
+                return;
+            }
+
+            // Original behavior for drilling down
             if (state == this.states.SHOW_EVENT_INFO) {
                 this.processInfo = this.eventInfo.processes[selectedItem.row];
             } else if (state == this.states.SHOW_PROCESS_INFO) {
@@ -418,6 +427,18 @@ class ChartView {
             }
             this.draw();
         }
+    }
+
+    // Create click data object for navigation
+    _createClickData(type, data) {
+        return {
+            type: type,
+            pid: data.pid,
+            tid: data.tid,
+            eventName: data.eventName,
+            functionName: data.functionName,
+            libraryName: data.libraryName
+        };
     }
 
     // Handle clicks on table rows for navigation
@@ -445,20 +466,42 @@ class ChartView {
     _drawTitle() {
         // Draw a table of 'Name', 'Event Count'.
         let rows = [];
+        let clickData = [];
+
         rows.push(['Event Type: ' + getNormalizedEventTypeName(this.eventInfo.eventName),
                    this.getSampleWeight(this.eventInfo.eventCount)]);
+        clickData.push(null); // Event type row is not clickable
+
         if (this.processInfo) {
             rows.push(['Process: ' + getProcessName(this.processInfo.pid),
                        this.getSampleWeight(this.processInfo.eventCount)]);
+            clickData.push(this._createClickData('process', {
+                pid: this.processInfo.pid,
+                eventName: this.eventInfo.eventName
+            }));
         }
+
         if (this.threadInfo) {
             rows.push(['Thread: ' + getThreadName(this.threadInfo.tid),
                        this.getSampleWeight(this.threadInfo.eventCount)]);
+            clickData.push(this._createClickData('thread', {
+                pid: this.processInfo ? this.processInfo.pid : null,
+                tid: this.threadInfo.tid,
+                eventName: this.eventInfo.eventName
+            }));
         }
+
         if (this.libInfo) {
             rows.push(['Library: ' + getLibName(this.libInfo.libId),
                        this.getSampleWeight(this.libInfo.eventCount)]);
+            clickData.push(this._createClickData('library', {
+                pid: this.processInfo ? this.processInfo.pid : null,
+                tid: this.threadInfo ? this.threadInfo.tid : null,
+                libraryName: getLibName(this.libInfo.libId),
+                eventName: this.eventInfo.eventName
+            }));
         }
+
         let data = new google.visualization.DataTable();
         data.addColumn('string', '');
         data.addColumn('string', '');
@@ -466,6 +509,7 @@ class ChartView {
         for (let i = 0; i < rows.length; ++i) {
             data.setProperty(i, 0, 'className', 'boldTableCell');
         }
+
         let wrapperDiv = $('<div>');
         wrapperDiv.appendTo(this.div);
         let table = new google.visualization.Table(wrapperDiv.get(0));
@@ -476,6 +520,26 @@ class ChartView {
             cssClassNames: {
                 'tableCell': 'tableCell',
             },
+        });
+
+        // Add click event handler
+        let thisObj = this;
+        google.visualization.events.addListener(table, 'select', () => {
+            let selection = table.getSelection();
+            if (selection.length > 0) {
+                let row = selection[0].row;
+                let data = clickData[row];
+                if (data) {
+                    thisObj._handleTableRowClick(data);
+                }
+            }
+        });
+
+        // Set cursor style for clickable rows
+        wrapperDiv.find('tr').each(function(index) {
+            if (clickData[index]) {
+                $(this).css('cursor', 'pointer');
+            }
         });
         if (this._getState() != this.states.SHOW_EVENT_INFO) {
             $('<button type="button" class="btn btn-primary">Back</button>').appendTo(this.div)
@@ -489,57 +553,65 @@ class ChartView {
         let firstColumn = null;
         let rows = [];
         let thisObj = this;
-        function getItem(name, eventCount, totalEventCount, clickData = null) {
+        function getItem(name, eventCount, totalEventCount) {
             let sampleWeight = thisObj.getSampleWeight(eventCount);
             let percent = (eventCount * 100.0 / totalEventCount).toFixed(2) + '%';
-            let nameHtml = getHtml('pre', {text: name});
-
-            // Add click handler if clickData is provided
-            if (clickData) {
-                nameHtml = getHtml('pre', {
-                    text: name,
-                    style: 'color: blue; cursor: pointer; text-decoration: underline;',
-                    onclick: `thisObj._handleTableRowClick(${JSON.stringify(clickData).replace(/"/g, '&quot;')})`
-                });
-            }
-
-            return [name, eventCount, nameHtml + getHtml('b', {text: `${sampleWeight} (${percent})`})];
+            return [name, eventCount, getHtml('pre', {text: name}) +
+                        getHtml('b', {text: `${sampleWeight} (${percent})`})];
         }
+
+        // Store click data for pie chart items
+        this._pieChartClickData = [];
 
         if (state == this.states.SHOW_EVENT_INFO) {
             title = 'Processes in event type ' + this.eventInfo.eventName;
             firstColumn = 'Process';
             for (let process of this.eventInfo.processes) {
                 rows.push(getItem('Process: ' + getProcessName(process.pid), process.eventCount,
-                                  this.eventInfo.eventCount,
-                                  { type: 'process', pid: process.pid, eventName: this.eventInfo.eventName }));
+                                  this.eventInfo.eventCount));
+                this._pieChartClickData.push(this._createClickData('process', {
+                    pid: process.pid,
+                    eventName: this.eventInfo.eventName
+                }));
             }
         } else if (state == this.states.SHOW_PROCESS_INFO) {
             title = 'Threads in process ' + getProcessName(this.processInfo.pid);
             firstColumn = 'Thread';
             for (let thread of this.processInfo.threads) {
                 rows.push(getItem('Thread: ' + getThreadName(thread.tid), thread.eventCount,
-                                  this.processInfo.eventCount,
-                                  { type: 'thread', pid: this.processInfo.pid, tid: thread.tid, eventName: this.eventInfo.eventName }));
+                                  this.processInfo.eventCount));
+                this._pieChartClickData.push(this._createClickData('thread', {
+                    pid: this.processInfo.pid,
+                    tid: thread.tid,
+                    eventName: this.eventInfo.eventName
+                }));
             }
         } else if (state == this.states.SHOW_THREAD_INFO) {
             title = 'Libraries in thread ' + getThreadName(this.threadInfo.tid);
             firstColumn = 'Library';
             for (let lib of this.threadInfo.libs) {
                 rows.push(getItem('Library: ' + getLibName(lib.libId), lib.eventCount,
-                                  this.threadInfo.eventCount,
-                                  { type: 'library', pid: this.processInfo.pid, tid: this.threadInfo.tid,
-                                    libraryName: getLibName(lib.libId), eventName: this.eventInfo.eventName }));
+                                  this.threadInfo.eventCount));
+                this._pieChartClickData.push(this._createClickData('library', {
+                    pid: this.processInfo.pid,
+                    tid: this.threadInfo.tid,
+                    libraryName: getLibName(lib.libId),
+                    eventName: this.eventInfo.eventName
+                }));
             }
         } else if (state == this.states.SHOW_LIB_INFO) {
             title = 'Functions in library ' + getLibName(this.libInfo.libId);
             firstColumn = 'Function';
             for (let func of this.libInfo.functions) {
                 rows.push(getItem('Function: ' + getFuncName(func.f), func.c[1],
-                                  this.libInfo.eventCount,
-                                  { type: 'function', pid: this.processInfo.pid, tid: this.threadInfo.tid,
-                                    functionName: getFuncName(func.f), libraryName: getLibName(this.libInfo.libId),
-                                    eventName: this.eventInfo.eventName }));
+                                  this.libInfo.eventCount));
+                this._pieChartClickData.push(this._createClickData('function', {
+                    pid: this.processInfo.pid,
+                    tid: this.threadInfo.tid,
+                    functionName: getFuncName(func.f),
+                    libraryName: getLibName(this.libInfo.libId),
+                    eventName: this.eventInfo.eventName
+                }));
             }
         }
         let data = new google.visualization.DataTable();
@@ -558,6 +630,9 @@ class ChartView {
             tooltip: {isHtml: true},
         });
         google.visualization.events.addListener(chart, 'select', () => this._selectHandler(chart));
+
+        // Set cursor style for pie chart
+        wrapperDiv.find('svg').css('cursor', 'pointer');
     }
 }
 
@@ -901,6 +976,10 @@ class ProcessFlameGraphTab {
         this.pid = pid;
         this.eventName = eventName;
         this.div = null;
+        this.selectorView = null;
+        this.flamegraphDiv = null;
+        this.flamegraphs = [];
+        this.moreButton = null;
     }
 
     init(div) {
@@ -908,48 +987,103 @@ class ProcessFlameGraphTab {
     }
 
     draw() {
-        let views = [];
         createPromise()
             .then(updateProgress('Draw Process Flamegraph...', 0))
             .then(wait(() => {
                 this.div.empty();
-                views = this.createViewsForProcess(this.div);
-                this.views = views;
+                this.views = [];
+
+                // Add sample weight selector
+                this.selectorView = new SampleWeightSelectorView(
+                    this.div, {eventName: this.eventName || 'selected'},
+                    () => this.onSampleWeightChange());
+
+                // Add flamegraph container
+                this.flamegraphDiv = $('<div>').appendTo(this.div);
             }))
-            .then(() => this.drawDetails(100))
+            .then(() => this._drawMoreFlameGraphs(10, 100))
             .then(hideProgress());
     }
 
-    drawDetails(totalProgress) {
-        // Create a proper sample weight function
-        let sampleWeightFunction = (eventCount, totalEventCount) => {
-            if (gNormalizationEnabled && gNormalizationDuration) {
-                let kiloEventsPerSecond = (eventCount / 1000.0) / gNormalizationDuration;
-                return Math.round(kiloEventsPerSecond).toLocaleString();
-            }
-            return eventCount;
-        };
+    // Return a promise to draw flamegraphs with More button support
+    _drawMoreFlameGraphs(moreCount, progress) {
+        let initProgress = progress / (1 + moreCount);
+        let newViews = [];
+        return createPromise()
+            .then(wait(() => {
+                if (this.moreButton) {
+                    this.moreButton.hide();
+                }
 
-        return drawViewsAsync(this.views, totalProgress, (view, progress) => {
-            return createPromise()
-                .then(() => view.drawAsync(progress))
-                .then(wait(() => {
-                    // Get the flamegraph instance from the view and call drawDetails with sampleWeightFunction
-                    if (view.flamegraph) {
-                        return view.flamegraph.drawDetails(sampleWeightFunction);
+                // Calculate how many new views to create
+                let currentCount = this.views ? this.views.length : 0;
+                let totalCount = this._getTotalFlameGraphCount();
+                let newCount = Math.min(currentCount + moreCount, totalCount);
+                let viewsToCreate = newCount - currentCount;
+
+                if (viewsToCreate > 0) {
+                    newViews = this._createFlameGraphViews(viewsToCreate, currentCount);
+
+                    // Add new views to the main views array
+                    if (!this.views) {
+                        this.views = [];
                     }
-                }))
-                .then(addProgress(progress));
-        });
+                    this.views.push(...newViews);
+                }
+
+                // Create or hide More button
+                if (newCount < totalCount) {
+                    this._createMoreButton();
+                } else if (this.moreButton) {
+                    this.moreButton.remove();
+                    this.moreButton = null;
+                }
+            }))
+            .then(addProgress(initProgress))
+            .then(() => this.drawDetails(newViews, progress - initProgress));
     }
 
-    createViewsForProcess(div) {
-        let views = [];
-        let threadsByEvent = new Map();
+    _createMoreButton() {
+        if (!this.moreButton) {
+            this.div.append(`
+                <div style="text-align:center; margin-top: 20px">
+                    <button type="button" class="btn btn-primary">More</button>
+                </div>`);
+            this.moreButton = this.div.children().last().find('button');
+            this.moreButton.click(() => {
+                createPromise().then(updateProgress('Draw Process Flamegraph...', 0))
+                    .then(() => this._drawMoreFlameGraphs(10, 100))
+                    .then(hideProgress());
+            });
+            this.moreButton.hide();
+        }
+    }
 
-        // Collect all threads for the specified process across all events
+    _getTotalFlameGraphCount() {
+        // Cache the result to avoid recalculation
+        if (!this._cachedThreadCount) {
+            this._cachedThreadCount = this._getFilteredThreads().length;
+        }
+        return this._cachedThreadCount;
+    }
+
+    _createFlameGraphViews(count, startIndex) {
+        let views = [];
+        let filteredThreads = this._getFilteredThreads();
+        let endIndex = Math.min(startIndex + count, filteredThreads.length);
+
+        for (let i = startIndex; i < endIndex; i++) {
+            let {eventInfo, thread} = filteredThreads[i];
+            let view = this.createFlameGraphView(this.flamegraphDiv, eventInfo, thread);
+            views.push(view);
+        }
+
+        return views;
+    }
+
+    _getFilteredThreads() {
+        let filteredThreads = [];
         for (let eventInfo of gSampleInfo) {
-            // Filter by event name if specified
             if (this.eventName && !eventInfo.eventName.includes(this.eventName) && !this.eventName.includes(eventInfo.eventName)) {
                 continue;
             }
@@ -960,44 +1094,39 @@ class ProcessFlameGraphTab {
                 }
 
                 for (let thread of process.threads) {
-                    if (!threadsByEvent.has(eventInfo)) {
-                        threadsByEvent.set(eventInfo, []);
-                    }
-                    threadsByEvent.get(eventInfo).push(thread);
+                    filteredThreads.push({eventInfo, thread});
                 }
             }
         }
 
-        // Sort threads by event count (descending) within each event
-        for (let [eventInfo, threads] of threadsByEvent) {
-            threads.sort((a, b) => b.eventCount - a.eventCount);
-        }
-
-        // Create views for each event
-        if (threadsByEvent.size == 1) {
-            let [eventInfo, threads] = threadsByEvent.entries().next().value;
-            for (let thread of threads) {
-                views.push(this.createFlameGraphView(div, eventInfo, thread));
-            }
-        } else if (threadsByEvent.size > 1) {
-            // Create tabs for multiple events
-            let id = createId();
-            div.append(createEventTabs(id));
-            let eventIndex = 0;
-            for (let [eventInfo, threads] of threadsByEvent) {
-                let subId = id + '_' + eventIndex;
-                let eventDiv = div.find(`#${subId}`);
-                for (let thread of threads) {
-                    views.push(this.createFlameGraphView(eventDiv, eventInfo, thread));
-                }
-                eventIndex++;
-            }
-            div.find(`#${id}_0-tab`).tab('show');
-        }
-
-        return views;
+        // Sort threads by event count (descending)
+        filteredThreads.sort((a, b) => b.thread.eventCount - a.thread.eventCount);
+        return filteredThreads;
     }
 
+    drawDetails(flamegraphViews, totalProgress) {
+        // Create a proper sample weight function
+        let sampleWeightFunction = this.selectorView.getSampleWeightFunction();
+
+        return drawViewsAsync(flamegraphViews, totalProgress, (view, progress) => {
+            return createPromise()
+                .then(() => view.drawAsync(progress))
+                .then(wait(() => {
+                    // Get the flamegraph instance from the view and call drawDetails with sampleWeightFunction
+                    if (view.flamegraph) {
+                        return view.flamegraph.drawDetails(sampleWeightFunction);
+                    }
+                }))
+                .then(addProgress(progress));
+        })
+        .then(wait(() => {
+           if (this.moreButton) {
+               this.moreButton.show();
+           }
+        }));
+    }
+
+    
     createFlameGraphView(div, eventInfo, thread) {
         let title = `Process ${this.pid} Thread ${thread.tid} (${getThreadName(thread.tid)}) ` +
                    `(Samples: ${thread.sampleCount}) - Event: ${getNormalizedEventTypeName(eventInfo.eventName)}`;
@@ -1030,8 +1159,13 @@ class ProcessFlameGraphTab {
     }
 
     onSampleWeightChange() {
-        // Handle sample weight changes if needed
-        this.draw();
+        // Only redraw flamegraph details, not the entire view
+        if (this.views && this.views.length > 0) {
+            createPromise()
+                .then(updateProgress('Update Process Flamegraph...', 0))
+                .then(() => this.drawDetails(this.views, 100))
+                .then(hideProgress());
+        }
     }
 }
 
