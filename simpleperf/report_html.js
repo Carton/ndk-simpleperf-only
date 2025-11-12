@@ -1029,7 +1029,7 @@ class ProcessFlameGraphTab {
 
                 this.selectorView = new SampleWeightSelectorView(
                     this.div, eventInfoForSelector,
-                    () => this.onSampleWeightChange());
+                    () => this.onSampleWeightChange(), 'percent_to_process');
 
                 // Add flamegraph container
                 this.flamegraphDiv = $('<div>').appendTo(this.div);
@@ -1258,7 +1258,7 @@ class FunctionTab {
                 this._drawTitle();
 
                 this.selectorView = new SampleWeightSelectorView(this.div, this.eventInfo,
-                                                                 () => this.onSampleWeightChange());
+                                                                 () => this.onSampleWeightChange(), 'percent_to_thread');
                 let funcId = this.func.f;
                 let funcName = getFuncName(funcId);
                 function getNodesMatchingFuncId(root) {
@@ -1366,7 +1366,7 @@ class FunctionTab {
 // 4. Show absolute event count.
 // 5. Show event count in milliseconds, only possible for cpu-clock or task-clock events.
 class SampleWeightSelectorView {
-    constructor(divContainer, eventInfo, onSelectChange) {
+    constructor(divContainer, eventInfo, onSelectChange, defaultOption = 'percent_to_all') {
         let options = new Map();
         options.set('percent_to_all', 'Show percentage of event count relative to all processes');
         options.set('percent_to_process',
@@ -1382,7 +1382,7 @@ class SampleWeightSelectorView {
             buttons.push(`<button type="button" class="dropdown-item" key="${key}">${value}
                           </button>`);
         });
-        this.curOption = 'percent_to_all';
+        this.curOption = defaultOption;
         let id = createId();
         let str = `
             <div class="dropdown">
