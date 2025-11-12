@@ -126,9 +126,10 @@ report.html?norm&pid=1234&tid=5678&event=instructions&function=processData
 ### 3. Interactive Clickable Elements
 
 **Chart Statistics Navigation:**
-- Process, Thread, Library, and Function rows in tables are clickable
-- Clicking any row navigates to the corresponding detailed view
-- Blue underlined text indicates clickable elements
+- Process and Thread rows in tables have explicit "Go" buttons for navigation
+- Clicking the "Go" button navigates to the corresponding detailed view
+- Process view creates a new `ProcessFlameGraphTab` showing all threads in the process
+- Thread view creates a new `FunctionTab` showing the hottest function in that thread
 
 **Sample Table Navigation:**
 - All function rows in the sample table are clickable

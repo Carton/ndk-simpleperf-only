@@ -532,16 +532,29 @@ class ChartView {
             }
         });
 
-        // Set cursor style for clickable rows (skip header and footer)
-        wrapperDiv.find('tbody tr').each(function(index) {
-            if (clickData[index]) {
-                $(this).css('cursor', 'pointer');
-            }
-        });
         if (this._getState() != this.states.SHOW_EVENT_INFO) {
             $('<button type="button" class="btn btn-primary">Back</button>').appendTo(this.div)
                 .click(() => this._goBack());
         }
+
+        // Add navigation buttons for clickable rows
+        wrapperDiv.find('tbody tr').each((index, element) => {
+            if (clickData[index]) {
+                $(element).find('td').first().append(`
+                    <button type="button" class="btn btn-sm btn-outline-primary ml-2"
+                            style="margin-top: 2px; padding: 2px 6px; font-size: 12px;"
+                            title="Navigate to ${clickData[index].type}">
+                        Go
+                    </button>
+                `);
+
+                // Add click event to the button
+                $(element).find('button').on('click', (e) => {
+                    e.stopPropagation(); // Prevent row click
+                    this._handleTableRowClick(clickData[index]);
+                });
+            }
+        });
     }
 
     _drawPieChart() {
