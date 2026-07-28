@@ -955,7 +955,7 @@ class RecordData(object):
 
 
 URLS = {
-    'jquery': 'https://cdn.bootcdn.net/ajax/libs/jquery/3.3.1/jquery.min.js',
+    'jquery': 'https://cdnjs.cloudflare.com/ajax/libs/jquery/3.3.1/jquery.min.js',
     'bootstrap4-css': 'https://stackpath.bootstrapcdn.com/bootstrap/4.1.2/css/bootstrap.min.css',
     'bootstrap4-popper':
         'https://cdnjs.cloudflare.com/ajax/libs/popper.js/1.12.9/umd/popper.min.js',
@@ -963,7 +963,7 @@ URLS = {
     'dataTable': 'https://cdn.datatables.net/1.10.19/js/jquery.dataTables.min.js',
     'dataTable-bootstrap4': 'https://cdn.datatables.net/1.10.19/js/dataTables.bootstrap4.min.js',
     'dataTable-css': 'https://cdn.datatables.net/1.10.19/css/dataTables.bootstrap4.min.css',
-    'echarts': 'https://cdn.bootcdn.net/ajax/libs/echarts/5.6.0/echarts.min.js',
+    'echarts': 'https://cdnjs.cloudflare.com/ajax/libs/echarts/5.6.0/echarts.min.js',
 }
 
 
@@ -987,10 +987,33 @@ class ReportGenerator(object):
             .textRight { text-align: right; }
             .reportTableWrapper { overflow-x: auto; }
             .reportTable { width: 100%; border-collapse: collapse; }
-            .reportTable th, .reportTable td { padding: 4px 8px; vertical-align: top; }
+            .reportTable th, .reportTable td {
+                padding: 4px 8px; border: 1px solid #d9d9d9; vertical-align: top;
+            }
+            .reportTable th { background: #f1f1f1; }
+            .reportTable tbody tr:nth-child(even) td { background: #f7f7f7; }
             .reportTable pre { margin: 0; }
             .reportTable .reportTableSticky { position: sticky; background: #fff; z-index: 1; }
+            .reportTable tbody tr:nth-child(even) .reportTableSticky { background: #f7f7f7; }
             .reportTable th.reportTableSticky { z-index: 2; }
+            .reportPieChart { position: relative; display: inline-block; height: 600px; }
+            .reportPieCanvas { display: inline-block; width: 640px; height: 600px; vertical-align: top; }
+            .reportPieTitle {
+                position: absolute; top: 8px; right: 0; left: 0; z-index: 1;
+                color: #000; font-size: 20px; font-weight: normal; text-align: center;
+                pointer-events: none;
+            }
+            .reportPieLegend {
+                display: inline-block; height: 540px; margin: 40px 10px 20px 10px;
+                overflow-y: auto; vertical-align: top;
+            }
+            .reportPieLegendItem {
+                display: flex; align-items: center; width: auto; border: 0; padding: 3px 0;
+                background: #fff; color: #000; text-align: left; cursor: pointer;
+            }
+            .reportPieLegendItem:hover { background: #f5f5f5; }
+            .reportPieLegendColor { flex: 0 0 20px; height: 12px; margin-right: 4px; }
+            .reportPieLegendLabel { white-space: nowrap; }
             """).close_tag()
         self.hw.close_tag('head')
         self.hw.open_tag('body')

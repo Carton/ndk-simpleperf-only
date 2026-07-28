@@ -1,10 +1,10 @@
-<html><head><link href="https://code.jquery.com/ui/1.12.0/themes/smoothness/jquery-ui.css" type="text/css" rel="stylesheet"></link>
-<link href="https://cdn.datatables.net/1.10.16/css/jquery.dataTables.min.css" type="text/css" rel="stylesheet"></link>
-<script src="https://cdn.bootcdn.net/ajax/libs/echarts/5.6.0/echarts.min.js"></script>
-<script src="https://code.jquery.com/jquery-3.2.1.js"></script>
-<script src="https://code.jquery.com/ui/1.12.1/jquery-ui.js"></script>
-<script src="https://cdn.datatables.net/1.10.16/js/jquery.dataTables.min.js"></script>
-<script src="https://cdn.datatables.net/1.10.16/js/dataTables.jqueryui.min.js"></script>
+<html><head><link href="https://cdn.bootcdn.net/ajax/libs/jqueryui/1.12.1/themes/smoothness/jquery-ui.min.css" type="text/css" rel="stylesheet"></link>
+<link href="https://cdn.bootcdn.net/ajax/libs/datatables/1.10.16/css/jquery.dataTables.min.css" type="text/css" rel="stylesheet"></link>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/echarts/5.6.0/echarts.min.js"></script>
+<script src="https://cdn.bootcdn.net/ajax/libs/jquery/3.2.1/jquery.min.js"></script>
+<script src="https://cdn.bootcdn.net/ajax/libs/jqueryui/1.12.1/jquery-ui.min.js"></script>
+<script src="https://cdn.bootcdn.net/ajax/libs/datatables/1.10.16/js/jquery.dataTables.min.js"></script>
+<script src="https://cdn.bootcdn.net/ajax/libs/datatables/1.10.16/js/dataTables.jqueryui.min.js"></script>
 <style type="text/css">
             .colForLine { width: 50px; }
             .colForCount { width: 100px; }
@@ -12,10 +12,33 @@
             .boldTableCell { font-weight: bold; font-size: 17px; }
             .reportTableWrapper { overflow-x: auto; }
             .reportTable { width: 100%; border-collapse: collapse; }
-            .reportTable th, .reportTable td { padding: 4px 8px; vertical-align: top; }
+            .reportTable th, .reportTable td {
+                padding: 4px 8px; border: 1px solid #d9d9d9; vertical-align: top;
+            }
+            .reportTable th { background: #f1f1f1; }
+            .reportTable tbody tr:nth-child(even) td { background: #f7f7f7; }
             .reportTable pre { margin: 0; }
             .reportTable .reportTableSticky { position: sticky; background: #fff; z-index: 1; }
+            .reportTable tbody tr:nth-child(even) .reportTableSticky { background: #f7f7f7; }
             .reportTable th.reportTableSticky { z-index: 2; }
+            .reportPieChart { position: relative; display: inline-block; height: 600px; }
+            .reportPieCanvas { display: inline-block; width: 640px; height: 600px; vertical-align: top; }
+            .reportPieTitle {
+                position: absolute; top: 8px; right: 0; left: 0; z-index: 1;
+                color: #000; font-size: 20px; font-weight: normal; text-align: center;
+                pointer-events: none;
+            }
+            .reportPieLegend {
+                display: inline-block; height: 540px; margin: 40px 10px 20px 10px;
+                overflow-y: auto; vertical-align: top;
+            }
+            .reportPieLegendItem {
+                display: flex; align-items: center; width: auto; border: 0; padding: 3px 0;
+                background: #fff; color: #000; text-align: left; cursor: pointer;
+            }
+            .reportPieLegendItem:hover { background: #f5f5f5; }
+            .reportPieLegendColor { flex: 0 0 20px; height: 12px; margin-right: 4px; }
+            .reportPieLegendLabel { white-space: nowrap; }
             </style>
 </head>
 <body><div id="report_content"></div>
@@ -329,6 +352,22 @@ class ChartView {
         }
     }
 
+    _drawPieLegend(chartDiv, rows) {
+        let legendDiv = $('<div class="reportPieLegend">').appendTo(chartDiv);
+        rows.forEach((row, index) => {
+            let item = $('<button type="button" class="reportPieLegendItem">')
+                .appendTo(legendDiv);
+            $('<span class="reportPieLegendColor">')
+                .css('background-color', LEGACY_GOOGLE_COLORS[index % LEGACY_GOOGLE_COLORS.length])
+                .appendTo(item);
+            $('<span class="reportPieLegendLabel">').text(row[0]).appendTo(item);
+            item.on('click', (event) => {
+                event.stopPropagation();
+                this._selectHandler(index);
+            });
+        });
+    }
+
     draw() {
         this.realDraw();
     }
@@ -407,16 +446,16 @@ class ChartView {
                                   this.libInfo.eventCount));
             }
         }
-        let chartDiv = $('<div class="reportPieChart">').css({width: '1000px', height: '600px'});
+        let chartDiv = $('<div class="reportPieChart">');
         chartDiv.appendTo(this.div);
-        this.chart = echarts.init(chartDiv.get(0));
+        $('<div class="reportPieTitle">').text(title).appendTo(chartDiv);
+        let canvasDiv = $('<div class="reportPieCanvas">').appendTo(chartDiv);
+        this.chart = echarts.init(canvasDiv.get(0));
         this.chart.setOption({
             backgroundColor: '#fff',
             color: LEGACY_GOOGLE_COLORS,
             title: {
-                text: title,
-                left: 'center',
-                textStyle: {color: '#000', fontSize: 20, fontWeight: 'normal'},
+                show: false,
             },
             tooltip: {
                 trigger: 'item',
@@ -427,22 +466,24 @@ class ChartView {
                 formatter: (params) => params.data.tooltip,
             },
             legend: {
-                type: 'scroll',
-                orient: 'vertical',
-                right: 10,
-                top: 'center',
-                textStyle: {color: '#000'},
+                show: false,
             },
             series: [{
                 type: 'pie',
-                radius: '75%',
-                center: ['40%', '55%'],
+                left: 0,
+                top: 50,
+                width: '100%',
+                bottom: 0,
+                radius: '65%',
+                center: ['50%', '55%'],
                 cursor: 'pointer',
                 label: {show: true, formatter: '{d}%'},
+                labelLayout: {hideOverlap: true},
                 itemStyle: {borderColor: '#fff', borderWidth: 1},
                 data: rows.map((row) => ({name: row[0], value: row[1], tooltip: row[2]})),
             }],
         });
+        this._drawPieLegend(chartDiv, rows);
         this.chart.on('click', (params) => {
             if (params.seriesType == 'pie') {
                 this._selectHandler(params.dataIndex);

@@ -479,6 +479,22 @@
             }
         }
 
+        _drawPieLegend(chartDiv, rows) {
+            let legendDiv = $('<div class="reportPieLegend">').appendTo(chartDiv);
+            rows.forEach((row, index) => {
+                let item = $('<button type="button" class="reportPieLegendItem">')
+                    .appendTo(legendDiv);
+                $('<span class="reportPieLegendColor">')
+                    .css('background-color', LEGACY_GOOGLE_COLORS[index % LEGACY_GOOGLE_COLORS.length])
+                    .appendTo(item);
+                $('<span class="reportPieLegendLabel">').text(row[0]).appendTo(item);
+                item.on('click', (event) => {
+                    event.stopPropagation();
+                    this._selectHandler(index);
+                });
+            });
+        }
+
         // Create click data object for navigation
         _createClickData(type, data) {
             return {
@@ -636,16 +652,16 @@
                     }));
                 }
             }
-            let chartDiv = $('<div class="reportPieChart">').css({ width: '1000px', height: '600px' });
+            let chartDiv = $('<div class="reportPieChart">');
             chartDiv.appendTo(this.div);
-            this.chart = echarts.init(chartDiv.get(0));
+            $('<div class="reportPieTitle">').text(title).appendTo(chartDiv);
+            let canvasDiv = $('<div class="reportPieCanvas">').appendTo(chartDiv);
+            this.chart = echarts.init(canvasDiv.get(0));
             this.chart.setOption({
                 backgroundColor: '#fff',
                 color: LEGACY_GOOGLE_COLORS,
                 title: {
-                    text: title,
-                    left: 'center',
-                    textStyle: { color: '#000', fontSize: 20, fontWeight: 'normal' },
+                    show: false,
                 },
                 tooltip: {
                     trigger: 'item',
@@ -656,22 +672,24 @@
                     formatter: (params) => params.data.tooltip,
                 },
                 legend: {
-                    type: 'scroll',
-                    orient: 'vertical',
-                    right: 10,
-                    top: 'center',
-                    textStyle: { color: '#000' },
+                    show: false,
                 },
                 series: [{
                     type: 'pie',
-                    radius: '75%',
-                    center: ['40%', '55%'],
+                    left: 0,
+                    top: 50,
+                    width: '100%',
+                    bottom: 0,
+                    radius: '65%',
+                    center: ['50%', '55%'],
                     cursor: 'pointer',
                     label: { show: true, formatter: '{d}%' },
+                    labelLayout: { hideOverlap: true },
                     itemStyle: { borderColor: '#fff', borderWidth: 1 },
                     data: rows.map((row) => ({ name: row[0], value: row[1], tooltip: row[2] })),
                 }],
             });
+            this._drawPieLegend(chartDiv, rows);
             this.chart.on('click', (params) => {
                 if (params.seriesType == 'pie') {
                     this._selectHandler(params.dataIndex);

@@ -68,6 +68,8 @@ function installEchartsMock() {
         appendTo() { return this; },
         css() { return this; },
         get() { return [{}]; },
+        on() { return this; },
+        text() { return this; },
     });
     global.echarts = {
         init() { return chart; },
@@ -96,11 +98,16 @@ test('pie chart option preserves legacy style and tooltip content', () => {
     const option = mock.getOption();
     assert.deepEqual(option.color, reportHtml.LEGACY_GOOGLE_COLORS);
     assert.equal(option.backgroundColor, '#fff');
-    assert.equal(option.title.text, 'Processes in event type cycles');
-    assert.equal(option.legend.orient, 'vertical');
-    assert.equal(option.legend.type, 'scroll');
+    assert.equal(option.title.show, false);
+    assert.equal(option.legend.show, false);
     assert.equal(option.series[0].type, 'pie');
+    assert.equal(option.series[0].top, 50);
+    assert.equal(option.series[0].width, '100%');
+    assert.equal(option.series[0].bottom, 0);
+    assert.equal(option.series[0].radius, '65%');
+    assert.deepEqual(option.series[0].center, ['50%', '55%']);
     assert.equal(option.series[0].label.formatter, '{d}%');
+    assert.equal(option.series[0].labelLayout.hideOverlap, true);
     assert.equal(option.series[0].itemStyle.borderColor, '#fff');
     assert.match(option.tooltip.formatter({ data: option.series[0].data[0] }), /Process: 10 \(app\)/);
     assert.equal(typeof mock.getClickHandler(), 'function');
@@ -158,6 +165,36 @@ test('pie chart clicks drill down and functions keep their navigation payload', 
     assert.equal(drawCount, 3);
 });
 
+test('HTML legend clicks drill down without using ECharts legend selection', () => {
+    const buttons = [];
+    global.$ = (html) => {
+        const element = {
+            appendTo() { return this; },
+            css() { return this; },
+            on(eventName, handler) {
+                assert.equal(eventName, 'click');
+                this.clickHandler = handler;
+                return this;
+            },
+            text() { return this; },
+        };
+        if (html.includes('reportPieLegendItem')) {
+            buttons.push(element);
+        }
+        return element;
+    };
+    const view = createChartView();
+    let selectedIndex;
+    view._selectHandler = (index) => { selectedIndex = index; };
+
+    view._drawPieLegend({}, [['Process: 10 (app)', 100]]);
+
+    let stopped = false;
+    buttons[0].clickHandler({ stopPropagation() { stopped = true; } });
+    assert.equal(selectedIndex, 0);
+    assert.equal(stopped, true);
+});
+
 test('pie click listener forwards the ECharts data index only for pie slices', () => {
     const mock = installEchartsMock();
     const view = createChartView();
@@ -165,8 +202,8 @@ test('pie click listener forwards the ECharts data index only for pie slices', (
     view._selectHandler = (index) => { selectedIndexes.push(index); };
     view._drawPieChart();
 
-    mock.getClickHandler()({ seriesType: 'bar', dataIndex: 0 });
     mock.getClickHandler()({ seriesType: 'pie', dataIndex: 0 });
+    mock.getClickHandler()({ seriesType: 'bar', dataIndex: 0 });
     assert.deepEqual(selectedIndexes, [0]);
 });
 
