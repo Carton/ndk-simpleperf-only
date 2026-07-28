@@ -22,17 +22,20 @@ Enable normalization via the URL parameter `?norm` to convert event counts to **
 The duration is parsed from the `--duration` parameter in the record command line. This provides accurate wall-clock time for calculating kilo events/s values.
 
 **Normalization Formula:**
+
 ```
 kiloEventsPerSecond = (eventCount / 1000.0) / duration
 result = Math.round(kiloEventsPerSecond).toLocaleString()
 ```
 
 **Display Changes:**
+
 - Event type names are suffixed with `' (kilo events/s)'` when normalization is enabled
 - All event counts throughout the UI (charts, tables, flamegraphs) are displayed in kilo events/s
 - The normalization option is available in the Sample Table weight selector dropdown
 
 **Example:**
+
 ```
 report.html?norm
 ```
@@ -42,6 +45,7 @@ report.html?norm
 Support direct navigation to specific processes, threads, and functions via URL parameters, facilitating integration with other web applications.
 
 **Supported Parameters:**
+
 - `pid`: Process ID (optional, can be used alone or with tid)
 - `tid`: Thread ID (optional, can be used alone or with pid)
 - `event`: Event name (optional, specifies which event type to analyze in multi-event profiling)
@@ -51,12 +55,14 @@ Support direct navigation to specific processes, threads, and functions via URL 
 **Navigation Behavior:**
 
 1. **Process-Only Navigation**:
+   
    - **If only `pid` is specified** (no `tid` and no `function`): Creates a new `ProcessFlameGraphTab` showing all threads in the specified process
    - Threads are sorted by event count (descending) within each event type
    - Supports event filtering via `event` parameter
    - Functions in flamegraphs are clickable for detailed analysis
 
 2. **Thread Lookup** (`findThreadByPidTid`):
+   
    - Searches through all event types and processes
    - If `pid` is specified, filters processes by PID
    - If `tid` is specified, filters threads by TID
@@ -65,6 +71,7 @@ Support direct navigation to specific processes, threads, and functions via URL 
    - Returns the first matching thread with associated event info and process info
 
 3. **Function Selection**:
+   
    - **If `function` parameter is provided** (`findFunctionByNameInThread`):
      - Performs bidirectional substring matching: function name includes parameter OR parameter includes function name
      - If `library` parameter is provided, filters functions to those in matching libraries
@@ -76,6 +83,7 @@ Support direct navigation to specific processes, threads, and functions via URL 
      - This ensures the most significant performance hotspot is displayed
 
 4. **Function Display**:
+   
    - Uses `FunctionTab.showFunction()` static method to display function details
    - Creates a new "Function" tab if it doesn't exist
    - Shows callgraph, reverse callgraph, annotated source code, and disassembly (if available)
@@ -83,11 +91,13 @@ Support direct navigation to specific processes, threads, and functions via URL 
 
 **Function Data Structure:**
 Each function object contains:
+
 - `func.c[0]`: Sample count (number of samples)
 - `func.c[1]`: Self event count (events in this function only)
 - `func.c[2]`: Subtree event count (events in this function + all callees)
 
 **Examples:**
+
 ```
 # Navigate to process 1234, showing all threads in ProcessFlameGraphTab
 report.html?pid=1234
@@ -126,18 +136,29 @@ report.html?norm&pid=1234&tid=5678&event=instructions&function=processData
 ### 3. Interactive Clickable Elements
 
 **Chart Statistics Navigation:**
+
 - Process and Thread rows in tables have explicit "Go" buttons for navigation
 - Clicking the "Go" button navigates to the corresponding detailed view
 - Process view creates a new `ProcessFlameGraphTab` showing all threads in the process
 - Thread view creates a new `FunctionTab` showing the hottest function in that thread
 
 **Sample Table Navigation:**
+
 - All function rows in the sample table are clickable
 - Clicking opens the function detail view with callgraphs and source code
 
 **Flamegraph Integration:**
+
 - Functions in all flamegraphs are clickable for detailed analysis
 - ProcessFlameGraphTab functions also support navigation to FunctionTab
+
+### 4. HTML Charts and Mainland China Network Compatibility
+
+`report_html.py` now uses Apache ECharts 5.6.0 instead of Google Charts for chart statistics.
+
+Generated reports remain online-CDN based. To avoid depending on Google Charts and Google
+Visualization, which are often inaccessible or unreliable from Mainland China, the generator now
+uses fixed-version cdnjs resources instead.
 
 ## License
 
