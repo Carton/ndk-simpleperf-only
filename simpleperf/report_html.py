@@ -963,7 +963,7 @@ URLS = {
     'dataTable': 'https://cdn.datatables.net/1.10.19/js/jquery.dataTables.min.js',
     'dataTable-bootstrap4': 'https://cdn.datatables.net/1.10.19/js/dataTables.bootstrap4.min.js',
     'dataTable-css': 'https://cdn.datatables.net/1.10.19/css/dataTables.bootstrap4.min.css',
-    'gstatic-charts': 'https://www.gstatic.com/charts/loader.js',
+    'echarts': 'https://cdn.bootcdn.net/ajax/libs/echarts/5.6.0/echarts.min.js',
 }
 
 
@@ -976,17 +976,21 @@ class ReportGenerator(object):
         for css in ['bootstrap4-css', 'dataTable-css']:
             self.hw.open_tag('link', rel='stylesheet', type='text/css', href=URLS[css]).close_tag()
         for js in ['jquery', 'bootstrap4-popper', 'bootstrap4', 'dataTable', 'dataTable-bootstrap4',
-                   'gstatic-charts']:
+                   'echarts']:
             self.hw.open_tag('script', src=URLS[js]).close_tag()
 
-        self.hw.open_tag('script').add(
-            "google.charts.load('current', {'packages': ['corechart', 'table']});").close_tag()
         self.hw.open_tag('style', type='text/css').add("""
             .colForLine { width: 50px; text-align: right; }
             .colForCount { width: 100px; text-align: right; }
             .tableCell { font-size: 17px; }
             .boldTableCell { font-weight: bold; font-size: 17px; }
             .textRight { text-align: right; }
+            .reportTableWrapper { overflow-x: auto; }
+            .reportTable { width: 100%; border-collapse: collapse; }
+            .reportTable th, .reportTable td { padding: 4px 8px; vertical-align: top; }
+            .reportTable pre { margin: 0; }
+            .reportTable .reportTableSticky { position: sticky; background: #fff; z-index: 1; }
+            .reportTable th.reportTableSticky { z-index: 2; }
             """).close_tag()
         self.hw.close_tag('head')
         self.hw.open_tag('body')

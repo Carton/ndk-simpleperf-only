@@ -18,6 +18,8 @@
 // Use IIFE to avoid leaking names to other scripts.
 (function () {
 
+    const isCommonJs = typeof module !== 'undefined' && module.exports;
+
     function getTimeInMs() {
         return new Date().getTime();
     }
@@ -140,6 +142,49 @@
         s += '</tr>';
         return s;
     }
+
+    function getTableHtml(headers, rows, columnClasses = [], boldFirstColumn = false,
+                          stickyColumnOffsets = []) {
+        function getCellAttributes(index, classNames) {
+            if (stickyColumnOffsets[index] === undefined) {
+                return `class="${classNames.join(' ')}"`;
+            }
+            classNames.push('reportTableSticky');
+            return `class="${classNames.join(' ')}" style="left: ${stickyColumnOffsets[index]}px"`;
+        }
+
+        let s = '<div class="reportTableWrapper"><table class="reportTable">';
+        if (headers.some((header) => header)) {
+            s += '<thead><tr>';
+            for (let i = 0; i < headers.length; ++i) {
+                let classNames = columnClasses[i] ? [columnClasses[i]] : [];
+                s += `<th ${getCellAttributes(i, classNames)}>${headers[i]}</th>`;
+            }
+            s += '</tr></thead>';
+        }
+        s += '<tbody>';
+        for (let row of rows) {
+            s += '<tr>';
+            for (let i = 0; i < row.length; ++i) {
+                let classNames = ['tableCell'];
+                if (columnClasses[i]) {
+                    classNames.push(columnClasses[i]);
+                }
+                if (boldFirstColumn && i == 0) {
+                    classNames.push('boldTableCell');
+                }
+                s += `<td ${getCellAttributes(i, classNames)}>${row[i]}</td>`;
+            }
+            s += '</tr>';
+        }
+        return s + '</tbody></table></div>';
+    }
+
+    const LEGACY_GOOGLE_COLORS = [
+        '#3366cc', '#dc3912', '#ff9900', '#109618', '#990099', '#3b3eac', '#0099c6',
+        '#dd4477', '#66aa00', '#b82e2e', '#316395', '#994499', '#22aa99', '#aaaa11',
+        '#6633cc', '#e67300', '#8b0707', '#329262', '#5574a6', '#3b3eac',
+    ];
 
     function getProcessName(pid) {
         let name = gProcesses[pid];
@@ -333,7 +378,7 @@
         }
 
         draw() {
-            google.charts.setOnLoadCallback(() => this.realDraw());
+            this.realDraw();
         }
 
         realDraw() {
@@ -360,22 +405,7 @@
             }
             rows.push(['Total Samples', '' + gRecordInfo.totalSamples]);
 
-            let data = new google.visualization.DataTable();
-            data.addColumn('string', '');
-            data.addColumn('string', '');
-            data.addRows(rows);
-            for (let i = 0; i < rows.length; ++i) {
-                data.setProperty(i, 0, 'className', 'boldTableCell');
-            }
-            let table = new google.visualization.Table(this.div.get(0));
-            table.draw(data, {
-                width: '100%',
-                sort: 'disable',
-                allowHtml: true,
-                cssClassNames: {
-                    'tableCell': 'tableCell',
-                },
-            });
+            this.div.append(getTableHtml(['', ''], rows, [], true));
         }
     }
 
@@ -387,6 +417,7 @@
             this.processInfo = null;
             this.threadInfo = null;
             this.libInfo = null;
+            this.chart = null;
             this.states = {
                 SHOW_EVENT_INFO: 1,
                 SHOW_PROCESS_INFO: 2,
@@ -421,28 +452,29 @@
             this.draw();
         }
 
-        _selectHandler(chart) {
-            let selectedItem = chart.getSelection()[0];
-            if (selectedItem) {
-                let state = this._getState();
+        _selectHandler(dataIndex) {
+            if (!Number.isInteger(dataIndex)) {
+                return;
+            }
+            let state = this._getState();
 
-                // Only navigate for function clicks (last level library -> function)
-                if (state == this.states.SHOW_LIB_INFO) {
-                    if (this._pieChartClickData && this._pieChartClickData[selectedItem.row]) {
-                        let clickData = this._pieChartClickData[selectedItem.row];
-                        this._handleTableRowClick(clickData);
-                        return;
-                    }
+            // Only navigate for function clicks (last level library -> function)
+            if (state == this.states.SHOW_LIB_INFO) {
+                if (this._pieChartClickData && this._pieChartClickData[dataIndex]) {
+                    this._handleTableRowClick(this._pieChartClickData[dataIndex]);
                 }
+                return;
+            }
 
-                // Original behavior for drilling down (proc -> thread -> library)
-                if (state == this.states.SHOW_EVENT_INFO) {
-                    this.processInfo = this.eventInfo.processes[selectedItem.row];
-                } else if (state == this.states.SHOW_PROCESS_INFO) {
-                    this.threadInfo = this.processInfo.threads[selectedItem.row];
-                } else if (state == this.states.SHOW_THREAD_INFO) {
-                    this.libInfo = this.threadInfo.libs[selectedItem.row];
-                }
+            // Original behavior for drilling down (proc -> thread -> library)
+            if (state == this.states.SHOW_EVENT_INFO) {
+                this.processInfo = this.eventInfo.processes[dataIndex];
+            } else if (state == this.states.SHOW_PROCESS_INFO) {
+                this.threadInfo = this.processInfo.threads[dataIndex];
+            } else if (state == this.states.SHOW_THREAD_INFO) {
+                this.libInfo = this.threadInfo.libs[dataIndex];
+            }
+            if (this._getState() != state) {
                 this.draw();
             }
         }
@@ -472,10 +504,14 @@
         }
 
         draw() {
-            google.charts.setOnLoadCallback(() => this.realDraw());
+            this.realDraw();
         }
 
         realDraw() {
+            if (this.chart) {
+                this.chart.dispose();
+                this.chart = null;
+            }
             this.div.empty();
             this._drawTitle();
             this._drawPieChart();
@@ -515,25 +551,9 @@
                 clickData.push(null); // Library row is not clickable
             }
 
-            let data = new google.visualization.DataTable();
-            data.addColumn('string', '');
-            data.addColumn('string', '');
-            data.addRows(rows);
-            for (let i = 0; i < rows.length; ++i) {
-                data.setProperty(i, 0, 'className', 'boldTableCell');
-            }
-
             let wrapperDiv = $('<div>');
             wrapperDiv.appendTo(this.div);
-            let table = new google.visualization.Table(wrapperDiv.get(0));
-            table.draw(data, {
-                width: '100%',
-                sort: 'disable',
-                allowHtml: true,
-                cssClassNames: {
-                    'tableCell': 'tableCell',
-                },
-            });
+            wrapperDiv.append(getTableHtml(['', ''], rows, [], true));
 
             if (this._getState() != this.states.SHOW_EVENT_INFO) {
                 $('<button type="button" class="btn btn-primary">Back</button>').appendTo(this.div)
@@ -573,7 +593,6 @@
         _drawPieChart() {
             let state = this._getState();
             let title = null;
-            let firstColumn = null;
             let rows = [];
             let thisObj = this;
             function getItem(name, eventCount, totalEventCount) {
@@ -585,28 +604,24 @@
 
             if (state == this.states.SHOW_EVENT_INFO) {
                 title = 'Processes in event type ' + this.eventInfo.eventName;
-                firstColumn = 'Process';
                 for (let process of this.eventInfo.processes) {
                     rows.push(getItem('Process: ' + getProcessName(process.pid), process.eventCount,
                         this.eventInfo.eventCount));
                 }
             } else if (state == this.states.SHOW_PROCESS_INFO) {
                 title = 'Threads in process ' + getProcessName(this.processInfo.pid);
-                firstColumn = 'Thread';
                 for (let thread of this.processInfo.threads) {
                     rows.push(getItem('Thread: ' + getThreadName(thread.tid), thread.eventCount,
                         this.processInfo.eventCount));
                 }
             } else if (state == this.states.SHOW_THREAD_INFO) {
                 title = 'Libraries in thread ' + getThreadName(this.threadInfo.tid);
-                firstColumn = 'Library';
                 for (let lib of this.threadInfo.libs) {
                     rows.push(getItem('Library: ' + getLibName(lib.libId), lib.eventCount,
                         this.threadInfo.eventCount));
                 }
             } else if (state == this.states.SHOW_LIB_INFO) {
                 title = 'Functions in library ' + getLibName(this.libInfo.libId);
-                firstColumn = 'Function';
                 // Store click data only for function level (last level)
                 this._pieChartClickData = [];
                 for (let func of this.libInfo.functions) {
@@ -621,25 +636,47 @@
                     }));
                 }
             }
-            let data = new google.visualization.DataTable();
-            data.addColumn('string', firstColumn);
-            data.addColumn('number', 'EventCount');
-            data.addColumn({ type: 'string', role: 'tooltip', p: { html: true } });
-            data.addRows(rows);
-
-            let wrapperDiv = $('<div>');
-            wrapperDiv.appendTo(this.div);
-            let chart = new google.visualization.PieChart(wrapperDiv.get(0));
-            chart.draw(data, {
-                title: title,
-                width: 1000,
-                height: 600,
-                tooltip: { isHtml: true },
+            let chartDiv = $('<div class="reportPieChart">').css({ width: '1000px', height: '600px' });
+            chartDiv.appendTo(this.div);
+            this.chart = echarts.init(chartDiv.get(0));
+            this.chart.setOption({
+                backgroundColor: '#fff',
+                color: LEGACY_GOOGLE_COLORS,
+                title: {
+                    text: title,
+                    left: 'center',
+                    textStyle: { color: '#000', fontSize: 20, fontWeight: 'normal' },
+                },
+                tooltip: {
+                    trigger: 'item',
+                    backgroundColor: '#fff',
+                    borderColor: '#ccc',
+                    borderWidth: 1,
+                    textStyle: { color: '#000' },
+                    formatter: (params) => params.data.tooltip,
+                },
+                legend: {
+                    type: 'scroll',
+                    orient: 'vertical',
+                    right: 10,
+                    top: 'center',
+                    textStyle: { color: '#000' },
+                },
+                series: [{
+                    type: 'pie',
+                    radius: '75%',
+                    center: ['40%', '55%'],
+                    cursor: 'pointer',
+                    label: { show: true, formatter: '{d}%' },
+                    itemStyle: { borderColor: '#fff', borderWidth: 1 },
+                    data: rows.map((row) => ({ name: row[0], value: row[1], tooltip: row[2] })),
+                }],
             });
-            google.visualization.events.addListener(chart, 'select', () => this._selectHandler(chart));
-
-            // Set cursor style for pie chart
-            wrapperDiv.find('svg').css('cursor', 'pointer');
+            this.chart.on('click', (params) => {
+                if (params.seriesType == 'pie') {
+                    this._selectHandler(params.dataIndex);
+                }
+            });
         }
     }
 
@@ -1336,24 +1373,9 @@
             rows.push(['Thread', threadName]);
             rows.push(['Library', libName]);
             rows.push(['Function', getHtml('pre', { text: funcName })]);
-            let data = new google.visualization.DataTable();
-            data.addColumn('string', '');
-            data.addColumn('string', '');
-            data.addRows(rows);
-            for (let i = 0; i < rows.length; ++i) {
-                data.setProperty(i, 0, 'className', 'boldTableCell');
-            }
             let wrapperDiv = $('<div>');
             wrapperDiv.appendTo(this.div);
-            let table = new google.visualization.Table(wrapperDiv.get(0));
-            table.draw(data, {
-                width: '100%',
-                sort: 'disable',
-                allowHtml: true,
-                cssClassNames: {
-                    'tableCell': 'tableCell',
-                },
-            });
+            wrapperDiv.append(getTableHtml(['', ''], rows, [], true));
         }
 
         onSampleWeightChange() {
@@ -1933,7 +1955,7 @@
         }
 
         drawDetails(sampleWeightFunction) {
-            google.charts.setOnLoadCallback(() => this.realDraw(sampleWeightFunction));
+            this.realDraw(sampleWeightFunction);
         }
 
         realDraw(sampleWeightFunction) {
@@ -1955,25 +1977,11 @@
                     rows.push([lineNumber, totalValue, selfValue, code]);
                 }
 
-                let data = new google.visualization.DataTable();
-                data.addColumn('string', 'Line');
-                data.addColumn('string', 'Total');
-                data.addColumn('string', 'Self');
-                data.addColumn('string', 'Code');
-                data.addRows(rows);
-                data.setColumnProperty(0, 'className', 'colForLine');
-                data.setColumnProperty(1, 'className', 'colForCount');
-                data.setColumnProperty(2, 'className', 'colForCount');
                 this.div.append(getHtml('pre', { text: sourceFile.path }));
                 let wrapperDiv = $('<div>');
                 wrapperDiv.appendTo(this.div);
-                let table = new google.visualization.Table(wrapperDiv.get(0));
-                table.draw(data, {
-                    width: '100%',
-                    sort: 'disable',
-                    frozenColumns: 3,
-                    allowHtml: true,
-                });
+                wrapperDiv.append(getTableHtml(['Line', 'Total', 'Self', 'Code'], rows,
+                    ['colForLine', 'colForCount', 'colForCount'], false, [0, 50, 150]));
             }
         }
     }
@@ -2033,7 +2041,7 @@
         }
 
         drawDetails(sampleWeightFunction) {
-            google.charts.setOnLoadCallback(() => this.realDraw(sampleWeightFunction));
+            this.realDraw(sampleWeightFunction);
         }
 
         realDraw(sampleWeightFunction) {
@@ -2050,22 +2058,10 @@
                 }
                 rows.push([totalValue, selfValue, code]);
             }
-            let data = new google.visualization.DataTable();
-            data.addColumn('string', 'Total');
-            data.addColumn('string', 'Self');
-            data.addColumn('string', 'Code');
-            data.addRows(rows);
-            data.setColumnProperty(0, 'className', 'colForCount');
-            data.setColumnProperty(1, 'className', 'colForCount');
             let wrapperDiv = $('<div>');
             wrapperDiv.appendTo(this.div);
-            let table = new google.visualization.Table(wrapperDiv.get(0));
-            table.draw(data, {
-                width: '100%',
-                sort: 'disable',
-                frozenColumns: 2,
-                allowHtml: true,
-            });
+            wrapperDiv.append(getTableHtml(['Total', 'Self', 'Code'], rows,
+                ['colForCount', 'colForCount'], false, [0, 100]));
         }
     }
 
@@ -2289,7 +2285,7 @@
 
     // Global draw objects
     let gTabs;
-    let gProgressBar = new ProgressBar();
+    let gProgressBar = isCommonJs ? null : new ProgressBar();
 
     // Gobal Json Data
     let gRecordInfo;
@@ -2299,6 +2295,16 @@
     let gFunctionMap;
     let gSampleInfo;
     let gSourceFiles;
+
+    function setRecordDataForTest(recordInfo) {
+        gRecordInfo = recordInfo;
+        gProcesses = recordInfo.processNames;
+        gThreads = recordInfo.threadNames;
+        gLibList = recordInfo.libList;
+        gFunctionMap = recordInfo.functionMap;
+        gSampleInfo = recordInfo.sampleInfo;
+        gSourceFiles = recordInfo.sourceFiles;
+    }
 
     // Normalization related global variables
     let gNormalizationEnabled = false;
@@ -2411,17 +2417,21 @@
         };
     }
 
-    createPromise()
-        .then(updateProgress('Load page...', 0))
-        .then(waitDocumentReady)
-        .then(updateProgress('Parse Json data...', 20))
-        .then(wait(initGlobalObjects))
-        .then(updateProgress('Create tabs...', 30))
-        .then(wait(createTabs))
-        .then(updateProgress('Draw ChartStat...', 40))
-        .then(() => gTabs.setActiveAsync('Chart Statistics'))
-        .then(updateProgress('Handle URL parameters...', 60))
-        .then(handleUrlParameterNavigation)
-        .then(updateProgress(null, 100))
-        .then(hideProgress());
+    if (isCommonJs) {
+        module.exports = { ChartView, LEGACY_GOOGLE_COLORS, getTableHtml, setRecordDataForTest };
+    } else {
+        createPromise()
+            .then(updateProgress('Load page...', 0))
+            .then(waitDocumentReady)
+            .then(updateProgress('Parse Json data...', 20))
+            .then(wait(initGlobalObjects))
+            .then(updateProgress('Create tabs...', 30))
+            .then(wait(createTabs))
+            .then(updateProgress('Draw ChartStat...', 40))
+            .then(() => gTabs.setActiveAsync('Chart Statistics'))
+            .then(updateProgress('Handle URL parameters...', 60))
+            .then(handleUrlParameterNavigation)
+            .then(updateProgress(null, 100))
+            .then(hideProgress());
+    }
 })();
